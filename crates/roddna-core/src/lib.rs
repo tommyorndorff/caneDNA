@@ -661,8 +661,9 @@ impl Taper {
     /// residual fit against real records (see `geometry_factor`).
     ///
     /// Returns `(station, stress_psi)` pairs, one per `profile()` point.
-    /// Returns an empty vec if required inputs (line weight/length/cast,
-    /// impact factor, bamboo density, tip weight, geometry) are missing.
+    /// Returns an empty vec without a line weight (1–13) and a usable profile.
+    /// Any other input the source lacks gets RodDNA's usual value; see
+    /// [`casting_assumptions`](Self::casting_assumptions).
     ///
     /// Fit and validated against the 58 RodDNA v2.0/v1.4 records that ship
     /// their own `stresses` (spanning Hex/Quad/Penta, 1149 station-points):
@@ -696,6 +697,100 @@ impl Taper {
             .collect()
     }
 
+    /// The casting-load inputs, with RodDNA's usual values standing in for
+    /// any the source didn't record. [`casting_assumptions`] lists which ones.
+    ///
+    /// [`casting_assumptions`]: Self::casting_assumptions
+    fn casting_inputs(&self) -> CastingInputs {
+        CastingInputs {
+            line_length: self.recorded_line_length().unwrap_or(DEFAULT_LINE_LENGTH_FT),
+            line_cast: self
+                .recorded_line_cast()
+                .unwrap_or_else(|| self.default_line_cast()),
+            tip_impact_factor: self.tip_impact_factor.unwrap_or(DEFAULT_TIP_IMPACT_FACTOR),
+            bamboo_density: self.bamboo_density.unwrap_or(DEFAULT_BAMBOO_DENSITY),
+            tip_weight: self.tip_weight.unwrap_or(DEFAULT_TIP_WEIGHT_OZ),
+        }
+    }
+
+    // Line length and cast are divisors, so a stored zero counts as missing.
+    fn recorded_line_length(&self) -> Option<f64> {
+        self.line_length.filter(|&v| v > 0.0)
+    }
+
+    fn recorded_line_cast(&self) -> Option<f64> {
+        self.line_cast.filter(|&v| v > 0.0)
+    }
+
+    /// Typical length of line cast (ft) for a rod this long: the most common
+    /// RodDNA value near each length. It matches RodDNA's own entry for only
+    /// about half its rods, so treat it as a rough guess.
+    fn default_line_cast(&self) -> f64 {
+        let length = self
+            .length
+            .filter(|&v| v > 0.0)
+            .or_else(|| self.profile().last().map(|p| p[0]))
+            .unwrap_or(0.0);
+        if length < 87.0 {
+            45.0
+        } else if length < 99.0 {
+            50.0
+        } else {
+            60.0
+        }
+    }
+
+    /// The stress/deflection inputs this taper's source didn't record, with
+    /// the value assumed for each. Empty when everything was recorded. Line
+    /// weight is never assumed: without it there is no curve at all.
+    pub fn casting_assumptions(&self) -> Vec<CastingAssumption> {
+        let inputs = self.casting_inputs();
+        let mut out = Vec::new();
+        let mut assume = |missing: bool, input: CastingInput, value: String| {
+            if missing {
+                out.push(CastingAssumption { input, value });
+            }
+        };
+        assume(
+            self.recorded_line_cast().is_none(),
+            CastingInput::LineCast,
+            format!("{:.0} ft cast", inputs.line_cast),
+        );
+        assume(
+            self.recorded_line_length().is_none(),
+            CastingInput::LineLength,
+            format!("{:.0} ft line", inputs.line_length),
+        );
+        assume(
+            self.tip_impact_factor.is_none(),
+            CastingInput::ImpactFactor,
+            format!("impact factor {}", inputs.tip_impact_factor),
+        );
+        assume(
+            self.bamboo_density.is_none(),
+            CastingInput::BambooDensity,
+            format!("bamboo density {}", inputs.bamboo_density),
+        );
+        assume(
+            self.tip_weight.is_none(),
+            CastingInput::TipWeight,
+            format!("tip weight {} oz", inputs.tip_weight),
+        );
+        assume(
+            !has_known_geometry(self.const_type.as_deref()),
+            CastingInput::Geometry,
+            "hex geometry".to_string(),
+        );
+        out
+    }
+
+    /// True when every casting-load input came from the source.
+    fn has_recorded_casting_inputs(&self) -> bool {
+        self.casting_assumptions()
+            .iter()
+            .all(|a| a.input == CastingInput::Geometry)
+    }
+
     /// Per-inch casting bending-moment field, shared by [`stress_curve`] (A1)
     /// and [`casting_deflection`] (A2b). Reconstructs RodDNA's load model:
     /// concentrated tip load (fly line held in the air + tip weight),
@@ -706,8 +801,8 @@ impl Taper {
     ///
     /// `impact_override` replaces the taper's stored `tip_impact_factor` (the
     /// deflection view exposes it as an adjustable "how hard is the cast"
-    /// knob); `None` uses the stored value. Returns `None` when any required
-    /// physics input is missing.
+    /// knob); `None` uses the stored value. Returns `None` without a usable line
+    /// weight or profile; other missing inputs get defaults (`casting_inputs`).
     ///
     /// [`stress_curve`]: Self::stress_curve
     /// [`casting_deflection`]: Self::casting_deflection
@@ -716,10 +811,14 @@ impl Taper {
         if profile.len() < 2 {
             return None;
         }
-        let (line_weight, line_length, line_cast) =
-            (self.line_weight?, self.line_length?, self.line_cast?);
-        let (tip_impact_factor, bamboo_density, tip_weight) =
-            (self.tip_impact_factor?, self.bamboo_density?, self.tip_weight?);
+        let line_weight = self.line_weight?;
+        let CastingInputs {
+            line_length,
+            line_cast,
+            tip_impact_factor,
+            bamboo_density,
+            tip_weight,
+        } = self.casting_inputs();
         let tip_impact_factor = impact_override.unwrap_or(tip_impact_factor);
         let line_weight_idx = line_weight.round() as usize;
         if line_weight_idx < 1 || line_weight_idx > LINE_WEIGHTS_GRAINS.len() {
@@ -737,6 +836,11 @@ impl Taper {
         let dim: Vec<f64> = (0..=action_length)
             .map(|i| interpolate(&profile, i as f64).unwrap_or(0.0))
             .collect();
+
+        // A zero dimension is bad source data; stress there would be infinite.
+        if dim.iter().any(|&d| d <= 0.0) {
+            return None;
+        }
 
         let line_weight_grains = LINE_WEIGHTS_GRAINS[line_weight_idx - 1];
         let tip_multiplier = (line_weight_grains / 437.0 / line_length * line_cast + tip_weight)
@@ -1138,6 +1242,41 @@ impl Taper {
     }
 }
 
+// Stand-ins for casting inputs a source didn't record. All 436 RodDNA records
+// use these values, except one with an impact factor of 3.2.
+const DEFAULT_LINE_LENGTH_FT: f64 = 90.0;
+const DEFAULT_TIP_IMPACT_FACTOR: f64 = 4.0;
+const DEFAULT_BAMBOO_DENSITY: f64 = 0.668;
+const DEFAULT_TIP_WEIGHT_OZ: f64 = 0.018;
+
+/// Resolved casting-load inputs (see `Taper::casting_inputs`).
+struct CastingInputs {
+    line_length: f64,
+    line_cast: f64,
+    tip_impact_factor: f64,
+    bamboo_density: f64,
+    tip_weight: f64,
+}
+
+/// An input the casting-load model can assume when the source lacks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastingInput {
+    LineCast,
+    LineLength,
+    ImpactFactor,
+    BambooDensity,
+    TipWeight,
+    Geometry,
+}
+
+/// One assumed input, from [`Taper::casting_assumptions`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct CastingAssumption {
+    pub input: CastingInput,
+    /// Display text including the value, e.g. `"50 ft cast"`.
+    pub value: String,
+}
+
 /// AFTMA fly-line weight standard, in grains, indexed by line weight number
 /// (index 0 == a 1-weight). RodDNA's shipped default table; the app allows
 /// overriding it via a program option we can't recover from taper data.
@@ -1186,6 +1325,18 @@ fn geometry_factor(const_type: Option<&str>) -> (f64, f64) {
         Some(s) if s.starts_with("octa") => (0.0899, 8.0),
         _ => (0.0829, 6.0),
     }
+}
+
+/// Whether `geometry_factor` recognizes the geometry, rather than falling back
+/// to hex.
+fn has_known_geometry(const_type: Option<&str>) -> bool {
+    const_type.is_some_and(|s| {
+        let s = s.to_lowercase();
+        s.contains("quad")
+            || ["hex", "penta", "hepta", "octa"]
+                .iter()
+                .any(|p| s.starts_with(p))
+    })
 }
 
 /// Shared per-inch casting bending-moment field (see `Taper::casting_moments`),
@@ -2038,6 +2189,9 @@ impl Library {
             .models
             .iter()
             .enumerate()
+            // Seed only from rods with recorded casting inputs, so assumed
+            // values never decide which rod a design starts from.
+            .filter(|(_, t)| t.has_recorded_casting_inputs())
             .filter_map(|(i, t)| {
                 let ap = t.action_profile(modal)?;
                 let lw = t.line_weight?;
@@ -2728,6 +2882,79 @@ mod tests {
     }
 
     #[test]
+    fn missing_casting_inputs_are_assumed_and_reported() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/tapers.json");
+        let text = std::fs::read_to_string(path).expect("read tapers.json");
+        let lib = Library::from_json(&text).expect("parse library");
+
+        let rod = lib
+            .models
+            .iter()
+            .find(|t| t.name.as_deref() == Some("Dickerson 8014 (1949)"))
+            .expect("Dickerson 8014 (1949)");
+        assert_eq!(rod.stress_curve().len(), rod.profile().len());
+        let values: Vec<String> = rod
+            .casting_assumptions()
+            .into_iter()
+            .map(|a| a.value)
+            .collect();
+        assert_eq!(
+            values,
+            [
+                "50 ft cast",
+                "90 ft line",
+                "impact factor 4",
+                "bamboo density 0.668",
+                "tip weight 0.018 oz",
+                "hex geometry",
+            ]
+        );
+
+        // Assuming a value must equal recording that same value.
+        let recorded = Taper {
+            line_cast: Some(50.0),
+            line_length: Some(90.0),
+            tip_impact_factor: Some(4.0),
+            bamboo_density: Some(0.668),
+            tip_weight: Some(0.018),
+            const_type: Some("Hex".to_string()),
+            ..rod.clone()
+        };
+        assert!(recorded.casting_assumptions().is_empty());
+        assert_eq!(recorded.stress_curve(), rod.stress_curve());
+
+        // Line weight is never assumed.
+        for line_weight in [None, Some(0.0)] {
+            let t = Taper {
+                line_weight,
+                ..rod.clone()
+            };
+            assert!(t.stress_curve().is_empty());
+        }
+
+        for t in &lib.models {
+            // RodDNA records carry every load input, so nothing is assumed.
+            if t.bamboo_density.is_some() {
+                assert!(t.has_recorded_casting_inputs(), "{:?}", t.name);
+            }
+            for [_, stress] in t.stress_curve() {
+                assert!(stress.is_finite() && stress > 0.0, "{:?}: {stress}", t.name);
+            }
+        }
+    }
+
+    #[test]
+    fn default_line_cast_grows_with_rod_length() {
+        for (length, cast) in [(84.0, 45.0), (90.0, 50.0), (96.0, 50.0), (102.0, 60.0)] {
+            let t = Taper {
+                length: Some(length),
+                ..Default::default()
+            };
+            assert_eq!(t.default_line_cast(), cast, "length {length}");
+        }
+    }
+
+    #[test]
     fn ferrules_reports_size_type_and_hex_apex_od() {
         let t = Taper {
             stations: vec![40.0, 45.0],
@@ -3018,7 +3245,10 @@ mod tests {
 
         let mut fast = Vec::new();
         let mut slow = Vec::new();
-        for m in &lib.models {
+        // Only rods with recorded inputs, the set the thresholds were tuned on.
+        // KB tags are mostly per maker, so adding the rest lets ~40 Cattanach
+        // rods that all inherit "slow" swamp the comparison.
+        for m in lib.models.iter().filter(|m| m.has_recorded_casting_inputs()) {
             let Some((_, casting)) = kb.for_taper(m) else {
                 continue;
             };
