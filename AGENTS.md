@@ -55,7 +55,7 @@ docs/
   test. `roddna-gui` is the eframe/egui UI and depends on core.
 - **The library is a build artifact.** Python importers each read one source into
   `data/sources/<name>.json`; `build_library.py` merges them into
-  `data/tapers.json` (currently **878 models** from 6 sources). The GUI embeds
+  `data/tapers.json` (currently **879 models** from 6 sources). The GUI embeds
   that file at compile time via `include_str!`, so the app — native or web — needs
   no runtime data files or backend.
 - **Dedup is dimension-aware.** `build_library.py` collapses two records only when

@@ -14,8 +14,9 @@ Both sections have a value at the ferrule (tip .222, butt .236 -- the step is
 the ferrule shoulder). The library keeps one value per station, so the butt
 side (.236) is recorded at 48" and the tip side is noted in `notes`.
 
-Only the 1949 columns are imported; the 1952 columns of the same table
-(slightly different dimensions, 15/64" ferrule) are not.
+The 1949 columns are imported as "Dickerson 8014 (1949)"; the 1952 columns of
+the same table (slightly different dimensions, 15/64" ferrule) as
+"Dickerson 8014 (1952)", so the two revisions can be overlaid.
 
 A second model, "Dickerson 8014 (1949, bare cane)", applies the book's
 "deduct .006-inch" note: every dimension is printed - .006. This matches the
@@ -37,6 +38,13 @@ TABLE_1949 = [
     (0, .375, .222), (5, .375, .212), (10, .360, .200), (15, .332, .187),
     (20, .320, .174), (25, .303, .160), (30, .287, .145), (35, .276, .125),
     (40, .260, .106), (45, .242, .090), (48, .236, .081),
+]
+
+# 1952 columns of the same table (15/64" ferrule), exactly as printed.
+TABLE_1952 = [
+    (0, .375, .222), (5, .375, .208), (10, .360, .196), (15, .328, .182),
+    (20, .316, .170), (25, .298, .156), (30, .282, .141), (35, .272, .121),
+    (40, .256, .102), (45, .238, .086), (48, .232, .077),
 ]
 
 VARNISH = 0.006  # "Deduct .006-inch" (book note)
@@ -106,6 +114,8 @@ model = {
     },
 }
 
+URL = "https://www.reddit.com/r/flyfishing/comments/1ysxr1k/lets_make_a_bamboo_fly_rod_part_3/"
+
 bare = json.loads(json.dumps(model))  # deep copy
 bare.update({
     "name": "Dickerson 8014 (1949, bare cane)",
@@ -117,17 +127,34 @@ bare.update({
         "every dimension, i.e. estimated bare-cane (unvarnished) dimensions. "
         "Cross-checked against handwritten radii on an annotated copy of the "
         "page ((printed - .006)/2). Geometry (hex vs. quad) is not stated. "
-        "Station layout and the ferrule step (.230 tip side vs .230 butt side "
-        "recorded at 48\") follow the varnished entry; tip-section stations land "
-        "at 3, 8, 13... inches from the tip."
+        "Station layout follows the varnished entry: the tip section reads .075 "
+        "at the ferrule where the butt section reads .230 (ferrule shoulder); "
+        "the butt value is recorded at 48\". Tip-section stations land at 3, 8, "
+        "13... inches from the tip. Annotated page photo from " + URL
     ),
 })
-URL = "https://www.reddit.com/r/flyfishing/comments/1ysxr1k/lets_make_a_bamboo_fly_rod_part_3/"
-bare["notes"] += f" Annotated page photo from {URL}"
 bare["provenance"]["source_url"] = URL
-bare["notes"] = bare["notes"].replace(
-    "(.230 tip side vs .230 butt side recorded at 48\")",
-    "(tip side .216 vs butt side .230, the latter recorded at 48\")")
 
-OUT.write_text(json.dumps([model, bare], indent=2), encoding="utf-8")
-print(f"wrote {OUT} (2 models, {len(stations)} stations each)")
+# 1952 version: as printed (over varnish), 15/64" ferrule.
+stations52, dimensions52 = build(TABLE_1952)
+v52 = json.loads(json.dumps(model))
+v52.update({
+    "name": "Dickerson 8014 (1952)",
+    "ferrule1_size": "15/64",
+    "dimensions": dimensions52,
+    "stations": stations52,
+    "notes": (
+        "Dickerson 8014, 1952 version; 8' 2-piece, 6-weight, 15/64\" ferrule "
+        "(the 1949 version used 14/64\"). Dimensions are as published, "
+        "measured over the original varnish; the source says to deduct .006\" "
+        "for the bare cane. Imported alongside 'Dickerson 8014 (1949)' so the "
+        "two revisions can be overlaid. Geometry (hex vs. quad) is not stated. "
+        "The tip section reads .222 at the ferrule where the butt section "
+        "reads .232 (ferrule shoulder); .232 is recorded at 48\". Tip-section "
+        "stations land at 3, 8, 13... inches from the tip."
+    ),
+})
+v52["provenance"]["source_url"] = URL
+
+OUT.write_text(json.dumps([model, bare, v52], indent=2), encoding="utf-8")
+print(f"wrote {OUT} (3 models, {len(stations)} stations each)")
