@@ -740,6 +740,78 @@ impl Taper {
         }
     }
 
+    /// Ferrule `(location, size)` pairs loading the rod: the recorded ones, or
+    /// [`estimated_ferrules`](Self::estimated_ferrules) if no location is
+    /// recorded.
+    fn casting_ferrules(&self) -> Vec<(f64, String)> {
+        let recorded: Vec<(f64, String)> = [
+            (self.ferrule1_loc, &self.ferrule1_size),
+            (self.ferrule2_loc, &self.ferrule2_size),
+            (self.ferrule3_loc, &self.ferrule3_size),
+        ]
+        .into_iter()
+        .filter_map(|(loc, size)| Some((loc.filter(|&v| v != 0.0)?, size.clone()?)))
+        .collect();
+        if recorded.is_empty() {
+            self.estimated_ferrules()
+        } else {
+            recorded
+        }
+    }
+
+    /// Ferrules for a multi-piece rod with no recorded locations, assuming
+    /// equal sections. Each uses its recorded size if there is one, otherwise
+    /// the rod's width at the joint rounded up to the next 1/64". Both rules
+    /// come from the RodDNA records, which nearly all have equal sections.
+    /// Empty for one-piece and spliced rods, and when the piece count is
+    /// unknown.
+    fn estimated_ferrules(&self) -> Vec<(f64, String)> {
+        let spliced = self
+            .ferrule_type
+            .as_deref()
+            .is_some_and(|t| t.to_lowercase().contains("splice"));
+        let profile = self.profile();
+        let (Some(pieces), Some(last)) = (self.piece_count(), profile.last()) else {
+            return Vec::new();
+        };
+        if spliced {
+            return Vec::new();
+        }
+        let length = self.length.filter(|&v| v > 0.0).unwrap_or(last[0]);
+        let sizes = [&self.ferrule1_size, &self.ferrule2_size, &self.ferrule3_size];
+        (1..pieces)
+            .filter_map(|joint| {
+                let loc = length * joint as f64 / pieces as f64;
+                let recorded = sizes
+                    .get(joint - 1)
+                    .and_then(|s| s.as_deref())
+                    .filter(|s| ferrule_weight(s).is_some());
+                let size = match recorded {
+                    Some(s) => s.to_string(),
+                    None => {
+                        // Stay within the weight table: past its end a ferrule
+                        // would count as weightless.
+                        let sixty_fourths = (interpolate(&profile, loc)? * 64.0).ceil() as usize;
+                        format!("{}/64", sixty_fourths.clamp(1, STANDARD_FERRULE_WEIGHTS.len()))
+                    }
+                };
+                Some((loc, size))
+            })
+            .collect()
+    }
+
+    /// Number of sections, if known. A lone ferrule size implies two.
+    fn piece_count(&self) -> Option<usize> {
+        match self.pieces.filter(|&p| p >= 1.0) {
+            Some(p) => Some(p.round() as usize),
+            None => self
+                .ferrule1_size
+                .as_deref()
+                .and_then(ferrule_weight)
+                .map(|_| 2),
+        }
+    }
+
     /// The stress/deflection inputs this taper's source didn't record, with
     /// the value assumed for each. Empty when everything was recorded. Line
     /// weight is never assumed: without it there is no curve at all.
@@ -780,6 +852,25 @@ impl Taper {
             !has_known_geometry(self.const_type.as_deref()),
             CastingInput::Geometry,
             "hex geometry".to_string(),
+        );
+        let has_location = [self.ferrule1_loc, self.ferrule2_loc, self.ferrule3_loc]
+            .into_iter()
+            .flatten()
+            .any(|v| v != 0.0);
+        let estimated = self.estimated_ferrules();
+        let list: Vec<String> = estimated
+            .iter()
+            .map(|(loc, size)| format!("{size} at {loc:.0}\""))
+            .collect();
+        assume(
+            !has_location && !estimated.is_empty(),
+            CastingInput::Ferrules,
+            format!("ferrules {}", list.join(" and ")),
+        );
+        assume(
+            !has_location && self.piece_count().is_none(),
+            CastingInput::Ferrules,
+            "no ferrules (piece count unknown)".to_string(),
         );
         out
     }
@@ -861,15 +952,8 @@ impl Taper {
         }
 
         let mut ferrule_moments = vec![0.0; action_length];
-        for (loc, size) in [
-            (self.ferrule1_loc, &self.ferrule1_size),
-            (self.ferrule2_loc, &self.ferrule2_size),
-            (self.ferrule3_loc, &self.ferrule3_size),
-        ] {
-            let Some(loc) = loc.filter(|&v| v != 0.0) else {
-                continue;
-            };
-            let Some(weight) = size.as_deref().and_then(ferrule_weight) else {
+        for (loc, size) in self.casting_ferrules() {
+            let Some(weight) = ferrule_weight(&size) else {
                 continue;
             };
             let start = loc.floor().max(0.0) as usize;
@@ -1267,6 +1351,7 @@ pub enum CastingInput {
     BambooDensity,
     TipWeight,
     Geometry,
+    Ferrules,
 }
 
 /// One assumed input, from [`Taper::casting_assumptions`].
@@ -2940,6 +3025,95 @@ mod tests {
             for [_, stress] in t.stress_curve() {
                 assert!(stress.is_finite() && stress > 0.0, "{:?}: {stress}", t.name);
             }
+        }
+    }
+
+    #[test]
+    fn estimated_ferrules_beat_omitting_them() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/tapers.json");
+        let text = std::fs::read_to_string(path).expect("read tapers.json");
+        let lib = Library::from_json(&text).expect("parse library");
+
+        // Hide the recorded ferrules on RodDNA rods, then compare stress with
+        // estimated ferrules, and with none, against the recorded ones.
+        let (mut estimated, mut omitted) = (Vec::new(), Vec::new());
+        for t in &lib.models {
+            if !t.has_recorded_casting_inputs() || t.ferrules().is_empty() {
+                continue;
+            }
+            let hidden = Taper {
+                ferrule1_loc: None,
+                ferrule2_loc: None,
+                ferrule3_loc: None,
+                ferrule1_size: None,
+                ferrule2_size: None,
+                ferrule3_size: None,
+                ..t.clone()
+            };
+            let one_piece = Taper {
+                pieces: Some(1.0),
+                ..hidden.clone()
+            };
+            for (rod, errs) in [(&hidden, &mut estimated), (&one_piece, &mut omitted)] {
+                for (a, b) in t.stress_curve().iter().zip(rod.stress_curve()) {
+                    errs.push((a[1] - b[1]).abs() / a[1]);
+                }
+            }
+        }
+        let p90 = |v: &mut Vec<f64>| {
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v[v.len() * 9 / 10]
+        };
+        let (est, none) = (p90(&mut estimated), p90(&mut omitted));
+        println!("p90 error: estimated {est:.4}, omitted {none:.4}");
+        println!(
+            "median: estimated {:.4}, omitted {:.4}; max estimated {:.4}",
+            estimated[estimated.len() / 2],
+            omitted[omitted.len() / 2],
+            estimated.last().unwrap()
+        );
+        assert!(est < 0.05, "estimated ferrules p90 error: {est}");
+        assert!(est < none / 2.0, "estimated {est} vs omitted {none}");
+    }
+
+    #[test]
+    fn ferrules_are_estimated_only_when_a_joint_is_known() {
+        let rod = Taper {
+            length: Some(90.0),
+            pieces: Some(3.0),
+            stations: vec![0.0, 90.0],
+            dimensions: vec![0.07, 0.34],
+            ..Default::default()
+        };
+        // 0.16" and 0.25" at the joints: 10.24 and 16 sixty-fourths.
+        assert_eq!(
+            rod.casting_ferrules(),
+            [(30.0, "11/64".to_string()), (60.0, "16/64".to_string())]
+        );
+
+        // A lone recorded size implies two pieces and is used as is.
+        let sized = Taper {
+            pieces: None,
+            ferrule1_size: Some("13/64".into()),
+            ..rod.clone()
+        };
+        assert_eq!(sized.casting_ferrules(), [(45.0, "13/64".to_string())]);
+
+        // A recorded location wins over any estimate.
+        let recorded = Taper {
+            ferrule1_loc: Some(40.0),
+            ferrule1_size: Some("12/64".into()),
+            ..rod.clone()
+        };
+        assert_eq!(recorded.casting_ferrules(), [(40.0, "12/64".to_string())]);
+
+        let none = [
+            Taper { pieces: Some(1.0), ..rod.clone() },
+            Taper { pieces: Some(0.0), ..rod.clone() },
+            Taper { ferrule_type: Some("Spliced (taped)".into()), ..rod.clone() },
+        ];
+        for t in none {
+            assert!(t.casting_ferrules().is_empty());
         }
     }
 

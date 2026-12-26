@@ -42,7 +42,7 @@ Legend: ✅ have · 🟡 partial · ❌ gap · ⛔ intentionally out of scope
    formula nor `lwv`/`rav`'s meaning are documented anywhere the source data
    ships. Validated against the 58 records that ship stored `stresses`: median
    ~6% relative error, p90 ~29%. A GUI "Stress" tab overlays it like Chart.
-   Inputs a source doesn't record are assumed and listed in the GUI
+   Inputs a source doesn't record, ferrules included, are assumed and listed in the GUI
    (`Taper::casting_assumptions()`); a rod with no line weight gets no curve.
    *(RodDNA parity + foundation for spey design work.)*
 

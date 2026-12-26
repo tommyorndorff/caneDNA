@@ -228,8 +228,8 @@ feature matrix. Gap-driven order:
    reconstructs RodDNA's own casting-load model across Hex/Quad/Penta (recovered by
    decompiling `RodDNA_v20.jar`), validated to ~6% median error against the 58
    records that ship stored stresses. Rods from other sources get RodDNA's usual
-   values for missing inputs (line cast is guessed from rod length), and the GUI
-   lists what was assumed. Foundation for taper design. Not yet done:
+   values for missing inputs (line cast is guessed from rod length, ferrules from
+   piece count and width at each joint), and the GUI lists what was assumed. Foundation for taper design. Not yet done:
    extending to a full **casting deflection analysis** (hexrod.net-style):
    deflected rod shape + stress-vs-station graphs from adjustable MOE/impact-factor inputs.
 2. _Done_ — **Taper design/edit mode** — an in-memory design session (GUI):
