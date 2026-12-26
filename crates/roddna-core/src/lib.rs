@@ -660,7 +660,9 @@ impl Taper {
     /// Penta / ...) are defined against, each then bumped by a small
     /// residual fit against real records (see `geometry_factor`).
     ///
-    /// Returns `(station, stress_psi)` pairs, one per `profile()` point.
+    /// Returns `(station, stress)` pairs, one per `profile()` point. Stress is in
+    /// ounces per square inch, RodDNA's unit: moments are in oz·in. Divide by 16
+    /// for psi.
     /// Returns an empty vec without a line weight (1–13) and a usable profile.
     /// Any other input the source lacks gets RodDNA's usual value; see
     /// [`casting_assumptions`](Self::casting_assumptions).
@@ -1085,7 +1087,7 @@ impl Taper {
     /// **B — inverse design: solve for a flat stress curve.** Returns a copy of
     /// this taper whose station dimensions have been reshaped so its Garrison
     /// stress curve ([`stress_curve`](Self::stress_curve)) is as close to a
-    /// uniform `target_psi` as the loads allow — the classic "flatten the
+    /// uniform `target_stress` as the loads allow — the classic "flatten the
     /// stress curve" design move, run automatically instead of by hand.
     ///
     /// Method: a fixed-point inversion, not a generic optimizer. Stress varies
@@ -1105,11 +1107,11 @@ impl Taper {
     /// so every derived view (mill settings, planing form, …) stays valid.
     ///
     /// Returns `None` if the taper lacks the physics inputs `stress_curve`
-    /// needs (same gate), or if `target_psi` isn't positive.
+    /// needs (same gate), or if `target_stress` (oz/in²) isn't positive.
     ///
     /// [`stress_curve`]: Self::stress_curve
-    pub fn solve_to_stress(&self, target_psi: f64, params: &SolveParams) -> Option<Taper> {
-        if target_psi <= 0.0 || self.casting_moments(None).is_none() {
+    pub fn solve_to_stress(&self, target_stress: f64, params: &SolveParams) -> Option<Taper> {
+        if target_stress <= 0.0 || self.casting_moments(None).is_none() {
             return None;
         }
         let mut out = self.clone();
@@ -1125,7 +1127,7 @@ impl Taper {
             }
             for (j, &[_station, stress]) in curve.iter().enumerate().take(n_pts) {
                 if stress > 0.0 {
-                    out.dimensions[j] *= (stress / target_psi).cbrt();
+                    out.dimensions[j] *= (stress / target_stress).cbrt();
                 }
             }
             if params.monotonic {
@@ -1196,7 +1198,7 @@ impl Taper {
             class,
             peak_fraction,
             peak_station_in: peak_station,
-            peak_stress_psi: peak_stress,
+            peak_stress,
             frequency_hz: this.modal_analysis(modal).map(|m| m.frequency_hz),
         })
     }
@@ -1561,8 +1563,8 @@ pub struct ActionProfile {
     pub peak_fraction: f64,
     /// Station (inches from tip) of peak bending stress.
     pub peak_station_in: f64,
-    /// Peak bending stress, psi.
-    pub peak_stress_psi: f64,
+    /// Peak bending stress, oz/in².
+    pub peak_stress: f64,
     /// Fundamental frequency from A2, for recovery-speed context (does not
     /// drive `class`). `None` if the modal analysis couldn't run.
     pub frequency_hz: Option<f64>,
@@ -3591,12 +3593,12 @@ mod tests {
             assert!(w[1] >= w[0] - 1e-9, "non-monotonic: {} -> {}", w[0], w[1]);
         }
 
-        // A higher target psi means the rod works harder, so it needs *less*
+        // A higher target stress means the rod works harder, so it needs *less*
         // material: every station is thinner than the lower-target solution.
         let softer = seed.solve_to_stress(target * 1.5, &SolveParams::default()).unwrap();
         let a: f64 = solved.dimensions.iter().sum();
         let b: f64 = softer.dimensions.iter().sum();
-        assert!(b < a, "higher target psi should give a thinner taper");
+        assert!(b < a, "higher target stress should give a thinner taper");
     }
 
     #[test]

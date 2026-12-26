@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "roddna-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2568,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "roddna-gui"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "roddna-mcp"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "roddna-core",
  "serde",

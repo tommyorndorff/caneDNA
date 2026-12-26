@@ -213,8 +213,8 @@ struct DesignState {
     scale_bias: f64,
     /// Pending station value for the "insert station" control.
     new_station: f64,
-    /// Target stress (psi) for the "solve to flat stress" control (stage B).
-    solve_target_psi: f64,
+    /// Target stress (oz/in²) for the "solve to flat stress" control (stage B).
+    solve_target_stress: f64,
     /// Design-assistant rationale (stage D), shown atop the editor when this
     /// session was created by `Library::design`.
     rationale: Option<String>,
@@ -229,7 +229,7 @@ impl DesignState {
             scale_multiplier: 1.0,
             scale_bias: 0.0,
             new_station: 0.0,
-            solve_target_psi: 180_000.0,
+            solve_target_stress: 180_000.0,
             rationale: None,
         }
     }
@@ -559,7 +559,7 @@ impl App {
                     let points: PlotPoints = curve.into_iter().collect();
                     Plot::new("design_stress")
                         .x_axis_label("Station (in from tip)")
-                        .y_axis_label("Stress (psi)")
+                        .y_axis_label("Stress (oz/in²)")
                         .height(ui.available_height() * 0.7)
                         .show(ui, |plot_ui| {
                             plot_ui.line(Line::new(points).name("Design"));
@@ -676,9 +676,9 @@ fn design_editor(ui: &mut egui::Ui, design: &mut DesignState) {
     // Stage B: inverse design. Reshape the current taper so its stress curve
     // is flat at the target — the classic Garrison move, run automatically.
     ui.horizontal(|ui| {
-        ui.label("Solve to flat stress (psi):");
+        ui.label("Solve to flat stress (oz/in²):");
         ui.add(
-            egui::DragValue::new(&mut design.solve_target_psi)
+            egui::DragValue::new(&mut design.solve_target_stress)
                 .speed(1000.0)
                 .range(50_000.0..=400_000.0),
         );
@@ -693,7 +693,7 @@ fn design_editor(ui: &mut egui::Ui, design: &mut DesignState) {
         {
             if let Some(solved) = design
                 .taper
-                .solve_to_stress(design.solve_target_psi, &SolveParams::default())
+                .solve_to_stress(design.solve_target_stress, &SolveParams::default())
             {
                 design.taper = solved;
             }
@@ -1433,7 +1433,7 @@ impl eframe::App for App {
                     Plot::new("stress")
                         .legend(Legend::default())
                         .x_axis_label("Station (in from tip)")
-                        .y_axis_label("Stress (psi)")
+                        .y_axis_label("Stress (oz/in²)")
                         .height(ui.available_height() * 0.7)
                         .show(ui, |plot_ui| {
                             for &i in &self.selected {
