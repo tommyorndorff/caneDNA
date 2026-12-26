@@ -14,6 +14,8 @@ desktop app** and as a **static web app** (WASM) deployable to Cloudflare Pages.
 
 Beyond browsing, it can:
 
+- **See** the rod: the **Rod** tab draws it from the side with its ferrules and
+  grip, shaded by stress. Select several to line them up on one ruler.
 - **Analyze** a rod: stress curve, bending frequency, deflected shape and action class.
 - **Design** one: edit or scale a taper, solve for a flat stress curve, or describe
   the rod you want in plain language.

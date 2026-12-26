@@ -640,6 +640,51 @@ impl Taper {
         .collect()
     }
 
+    /// What a side-view drawing of the rod needs: the cane, its joints and where
+    /// the grip starts. `None` without a usable profile.
+    ///
+    /// The grip runs from `action_length` to the butt when the source records a
+    /// plausible one, otherwise it is taken as the last 10". Ferrules follow
+    /// the same recorded-or-estimated rule as the stress model.
+    pub fn outline(&self) -> Option<RodOutline> {
+        let points: Vec<[f64; 2]> = self.profile().into_iter().filter(|p| p[1] > 0.0).collect();
+        let (first, last) = (points.first()?, points.last()?);
+        if points.len() < 2 || last[0] <= first[0] {
+            return None;
+        }
+        let length = self.length.filter(|&v| v > 0.0).unwrap_or(last[0]);
+        let recorded_grip = self
+            .action_length
+            .filter(|a| (MIN_GRIP_IN..=MAX_GRIP_IN).contains(&(length - a)));
+        let grip_start = recorded_grip.unwrap_or(length - DEFAULT_GRIP_IN).max(first[0]);
+
+        // Stop the cane at the grip, on an interpolated point. A source may
+        // also stop measuring short of it; `blank` then ends early.
+        let mut blank: Vec<[f64; 2]> =
+            points.iter().copied().filter(|p| p[0] < grip_start).collect();
+        if last[0] >= grip_start {
+            blank.push([grip_start, interpolate(&points, grip_start)?]);
+        }
+
+        let ferrules_recorded = [self.ferrule1_loc, self.ferrule2_loc, self.ferrule3_loc]
+            .iter()
+            .any(|l| l.is_some_and(|v| v != 0.0));
+        let ferrules: Vec<[f64; 2]> = self
+            .casting_ferrules()
+            .into_iter()
+            .filter(|(loc, _)| *loc > first[0] && *loc < grip_start)
+            .filter_map(|(loc, _)| Some([loc, interpolate(&points, loc)?]))
+            .collect();
+        Some(RodOutline {
+            blank,
+            ferrules_assumed: !ferrules_recorded && !ferrules.is_empty(),
+            ferrules,
+            grip_start,
+            grip_assumed: recorded_grip.is_none(),
+            length,
+        })
+    }
+
     /// Garrison bending stress at each station, reconstructed from RodDNA
     /// v2.0's own casting-load model (recovered by decompiling
     /// `com.tusoni.RodDNA.models.ModelsCalc`, since neither the formula nor
@@ -2194,6 +2239,28 @@ pub struct GuidePlacement {
     pub span_from_previous: f64,
 }
 
+// Grip lengths outside this range are bad data (many records set the action
+// length to the whole rod); two-handers reach 38".
+const MIN_GRIP_IN: f64 = 5.0;
+const MAX_GRIP_IN: f64 = 40.0;
+/// What most RodDNA records use.
+const DEFAULT_GRIP_IN: f64 = 10.0;
+
+/// A rod's side view, from [`Taper::outline`]. Positions are inches from the tip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RodOutline {
+    /// `[station, flat-to-flat width]` from the tip to the grip.
+    pub blank: Vec<[f64; 2]>,
+    /// `[station, cane width there]` for each ferrule.
+    pub ferrules: Vec<[f64; 2]>,
+    /// True when no ferrule location was recorded, so they are evenly spaced.
+    pub ferrules_assumed: bool,
+    pub grip_start: f64,
+    /// True when the grip length is the usual 10" and not from the source.
+    pub grip_assumed: bool,
+    pub length: f64,
+}
+
 /// Ferrule size/type/location info for one ferrule on a taper.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FerruleInfo {
@@ -2525,6 +2592,57 @@ mod tests {
             Some("Some Future Library")
         );
         assert_eq!(Taper::default().source_group(), None);
+    }
+
+    #[test]
+    fn outline_uses_recorded_grip_and_ferrules() {
+        let t = Taper {
+            stations: vec![0.0, 40.0, 80.0, 90.0],
+            dimensions: vec![0.06, 0.18, 0.30, 0.33],
+            length: Some(90.0),
+            action_length: Some(78.0),
+            pieces: Some(2.0),
+            ferrule1_loc: Some(44.0),
+            ferrule1_size: Some("13/64".into()),
+            ..Default::default()
+        };
+        let o = t.outline().unwrap();
+        assert_eq!((o.grip_start, o.grip_assumed, o.length), (78.0, false, 90.0));
+        let end = o.blank.last().unwrap();
+        assert_eq!(end[0], 78.0);
+        assert!((end[1] - 0.294).abs() < 1e-9, "{end:?}");
+        assert!(!o.ferrules_assumed);
+        assert_eq!(o.ferrules.len(), 1);
+        assert!((o.ferrules[0][1] - 0.192).abs() < 1e-9);
+    }
+
+    #[test]
+    fn outline_flags_what_it_assumes_and_stops_where_the_data_does() {
+        let t = Taper {
+            stations: vec![0.0, 30.0, 60.0, 65.0],
+            dimensions: vec![0.06, 0.18, 0.30, 0.0],
+            length: Some(90.0),
+            action_length: Some(90.0), // implausible: no grip at all
+            pieces: Some(2.0),
+            ..Default::default()
+        };
+        let o = t.outline().unwrap();
+        assert_eq!((o.grip_start, o.grip_assumed), (80.0, true));
+        assert_eq!(o.blank.last(), Some(&[60.0, 0.30]));
+        assert!(o.ferrules_assumed);
+        assert_eq!(o.ferrules[0][0], 45.0);
+        assert_eq!(Taper::default().outline(), None);
+    }
+
+    #[test]
+    fn every_library_rod_with_a_profile_has_a_drawable_outline() {
+        let lib = Library::from_json(include_str!("../../../data/tapers.json")).unwrap();
+        for t in lib.models.iter().filter(|t| t.profile().len() > 1) {
+            let o = t.outline().unwrap_or_else(|| panic!("no outline: {:?}", t.name));
+            assert!(o.blank.len() > 1, "{:?}", t.name);
+            assert!(o.blank.windows(2).all(|w| w[0][0] <= w[1][0]), "{:?}", t.name);
+            assert!(o.grip_start < o.length, "{:?}", t.name);
+        }
     }
 
     #[test]

@@ -39,6 +39,9 @@ fn apply_theme(ctx: &egui::Context) {
     use egui::{Color32, FontFamily, FontId, Rounding, Stroke, TextStyle};
     use palette::*;
 
+    // The palette is dark only; without this egui follows a light system theme
+    // and drops the style set below.
+    ctx.set_theme(egui::Theme::Dark);
     let mut style = (*ctx.style()).clone();
     let mut v = egui::Visuals::dark();
     let r = Rounding::same(6.0);
@@ -75,7 +78,8 @@ fn apply_theme(ctx: &egui::Context) {
     v.widgets.active.bg_fill = HONEY;
     v.widgets.active.weak_bg_fill = CARD_HOVER;
     v.widgets.active.bg_stroke = Stroke::new(1.0, HONEY);
-    v.widgets.active.fg_stroke = Stroke::new(1.3, BG);
+    // egui also draws all `.strong()` text in this color, so it must stay light.
+    v.widgets.active.fg_stroke = Stroke::new(1.3, INK);
     v.widgets.active.rounding = r;
 
     v.widgets.open.bg_fill = CARD;
@@ -178,6 +182,7 @@ fn main() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PanelView {
     Chart,
+    Rod,
     StationData,
     MillSettings,
     DeltaChart,
@@ -194,6 +199,7 @@ enum PanelView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DesignView {
     Editor,
+    Rod,
     Profile,
     Stress,
     DeltaChart,
@@ -256,6 +262,8 @@ struct App {
     rough_oversize: f64,
     finish_oversize: f64,
     split_by_piece: bool,
+    /// How many times thicker than life the Rod tab draws rods.
+    rod_thickness: f64,
     guide_spacing_params: GuideSpacingParams,
     /// Bamboo modulus / density inputs for the A2 modal analysis (Modal tab).
     modal_params: ModalParams,
@@ -303,6 +311,7 @@ impl App {
             rough_oversize: 0.07,
             finish_oversize: 0.03,
             split_by_piece: false,
+            rod_thickness: 8.0,
             guide_spacing_params: GuideSpacingParams::default(),
             modal_params: ModalParams::default(),
             deflection_params: DeflectionParams::default(),
@@ -523,6 +532,7 @@ impl App {
 
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut design.view, DesignView::Editor, "Station Editor");
+                ui.selectable_value(&mut design.view, DesignView::Rod, "Rod");
                 ui.selectable_value(&mut design.view, DesignView::Profile, "Profile");
                 ui.selectable_value(&mut design.view, DesignView::Stress, "Stress");
                 ui.selectable_value(&mut design.view, DesignView::DeltaChart, "Dimension Changes");
@@ -532,6 +542,7 @@ impl App {
 
             match design.view {
                 DesignView::Editor => design_editor(ui, design),
+                DesignView::Rod => rod_view(ui, &[&design.taper], &mut self.rod_thickness),
                 DesignView::Profile => {
                     let points: PlotPoints = design.taper.profile().into_iter().collect();
                     Plot::new("design_profile")
@@ -611,6 +622,228 @@ impl App {
             self.design = None;
         }
     }
+}
+
+/// Linear blend from `a` to `b`; `t` is clamped to 0–1.
+fn blend(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    egui::Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+}
+
+/// Value of a `[station, value]` curve at `x`, held flat past either end.
+fn sample(curve: &[[f64; 2]], x: f64) -> Option<f64> {
+    let i = curve.partition_point(|p| p[0] < x);
+    let (Some(b), Some(a)) = (curve.get(i), curve.get(i.saturating_sub(1))) else {
+        return curve.last().map(|p| p[1]);
+    };
+    let span = b[0] - a[0];
+    Some(if span > 0.0 { a[1] + (b[1] - a[1]) * (x - a[0]) / span } else { b[1] })
+}
+
+/// Side view of each rod on one shared ruler, tip at the left. Length is to
+/// scale and thickness is multiplied by `thickness`, the same for every rod, so
+/// they compare fairly. The cane is shaded by casting stress; the grip and reel
+/// seat are generic shapes that mark where the hand goes.
+fn rod_view(ui: &mut egui::Ui, tapers: &[&Taper], thickness: &mut f64) {
+    use egui::{Align2, Color32, FontId, Mesh, Shape};
+    const CORK: Color32 = Color32::from_rgb(0xB8, 0x95, 0x68);
+    const SEAT: Color32 = Color32::from_rgb(0x5A, 0x3D, 0x30);
+    const FERRULE: Color32 = Color32::from_rgb(0xC4, 0xCC, 0xD2);
+    const ROW_GAP_IN: f64 = 5.0; // space above each rod for its name
+
+    struct Row<'a> {
+        name: &'a str,
+        outline: roddna_core::RodOutline,
+        stress: Vec<[f64; 2]>,
+        center: f64,
+    }
+
+    let mut rows: Vec<Row> = Vec::new();
+    let mut missing: Vec<&str> = Vec::new();
+    for t in tapers {
+        let name = t.name.as_deref().unwrap_or("(unnamed)");
+        match t.outline() {
+            Some(outline) => rows.push(Row { name, outline, stress: t.stress_curve(), center: 0.0 }),
+            None => missing.push(name),
+        }
+    }
+
+    // One stress scale across all rods. The 0" station is skipped: it carries
+    // almost no load, and would wash out the rest of the scale.
+    let (lo, hi) = rows
+        .iter()
+        .flat_map(|r| {
+            r.stress.iter().filter(|p| p[0] > 0.0 && p[0] <= r.outline.grip_start).map(|p| p[1])
+        })
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s), hi.max(s)));
+
+    ui.horizontal(|ui| {
+        ui.label("Thickness ×:");
+        ui.add(egui::Slider::new(thickness, 1.0..=20.0).fixed_decimals(0));
+        if lo <= hi {
+            ui.separator();
+            ui.label(egui::RichText::new(format!("{:.0}k", lo / 1000.0)).color(palette::STEEL));
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(90.0, 10.0), egui::Sense::hover());
+            let mut mesh = Mesh::default();
+            for (x, color) in [(rect.left(), palette::STEEL), (rect.right(), palette::HONEY)] {
+                mesh.colored_vertex(egui::pos2(x, rect.top()), color);
+                mesh.colored_vertex(egui::pos2(x, rect.bottom()), color);
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 2, 3);
+            ui.painter().add(Shape::mesh(mesh));
+            ui.label(egui::RichText::new(format!("{:.0}k", hi / 1000.0)).color(palette::HONEY));
+            ui.label("stress (oz/in²)");
+        }
+    });
+    if !missing.is_empty() {
+        ui.label(
+            egui::RichText::new(format!("No taper to draw for: {}", missing.join(", "))).weak(),
+        );
+    }
+    // One line per kind of gap, however many rods share it.
+    let note = |what: &str, applies: &dyn Fn(&roddna_core::RodOutline) -> bool| {
+        let names: Vec<&str> =
+            rows.iter().filter(|r| applies(&r.outline)).map(|r| r.name).collect();
+        (!names.is_empty()).then(|| format!("{what}: {}", names.join(", ")))
+    };
+    for line in [
+        note("Grip length not recorded, drawn as 10\"", &|o| o.grip_assumed),
+        note("Ferrules not recorded, drawn evenly spaced", &|o| o.ferrules_assumed),
+        note("Dimensions stop short of the grip", &|o| {
+            o.blank.last().is_some_and(|p| p[0] < o.grip_start - 0.5)
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        ui.label(egui::RichText::new(line).weak());
+    }
+    if rows.is_empty() {
+        return;
+    }
+
+    let scale = *thickness;
+    let mut y = 0.0;
+    for r in &mut rows {
+        let half = r.outline.blank.iter().map(|p| p[1]).fold(0.0, f64::max) * scale / 2.0;
+        r.center = y - ROW_GAP_IN - half;
+        y = r.center - half;
+    }
+    let longest = rows.iter().map(|r| r.outline.length).fold(0.0, f64::max);
+
+    // The plot supplies the ruler, zoom and pan. The rods are painted over it
+    // as meshes, because plot polygons can't take a color gradient.
+    let plot = Plot::new("rod_view")
+        .x_axis_label("Station (in from tip)")
+        .show_axes([true, false])
+        .show_grid([true, false])
+        .show_x(false)
+        .show_y(false)
+        .data_aspect(1.0)
+        .include_x(0.0)
+        .include_x(longest)
+        .include_y(0.0)
+        .include_y(y - 1.0)
+        .height(ui.available_height() * 0.7)
+        .show(ui, |_| {});
+    let painter = ui.painter().with_clip_rect(plot.response.rect);
+    let at = |x: f64, y: f64| plot.transform.position_from_point(&PlotPoint::new(x, y));
+
+    // A strip through `[station, drawn width]` points, colored at each point.
+    let strip = |center: f64, points: &[([f64; 2], Color32)]| {
+        let mut mesh = Mesh::default();
+        for (i, &([x, width], color)) in points.iter().enumerate() {
+            mesh.colored_vertex(at(x, center + width / 2.0), color);
+            mesh.colored_vertex(at(x, center - width / 2.0), color);
+            if i > 0 {
+                let k = 2 * i as u32;
+                mesh.add_triangle(k - 2, k - 1, k);
+                mesh.add_triangle(k - 1, k, k + 1);
+            }
+        }
+        painter.add(Shape::mesh(mesh));
+    };
+
+    for r in &rows {
+        let o = &r.outline;
+        let cane: Vec<_> = o
+            .blank
+            .iter()
+            .map(|&[x, d]| {
+                let color = match sample(&r.stress, x) {
+                    Some(s) if hi > lo => {
+                        blend(palette::STEEL, palette::HONEY, ((s - lo) / (hi - lo)) as f32)
+                    }
+                    _ => palette::HONEY,
+                };
+                ([x, d * scale], color)
+            })
+            .collect();
+        strip(r.center, &cane);
+        for &[x, d] in &o.ferrules {
+            let w = d * scale * 1.25;
+            strip(r.center, &[([x - 0.4, w], FERRULE), ([x + 0.4, w], FERRULE)]);
+        }
+
+        // Cork over the front 60% of the handle, reel seat behind it.
+        let butt = o.blank.last().map_or(0.0, |p| p[1]) * scale;
+        let handle = o.length - o.grip_start;
+        let seat_start = o.grip_start + handle * 0.6;
+        let cork: Vec<_> = [(0.0, 1.05), (0.12, 1.25), (0.5, 1.35), (0.88, 1.25), (1.0, 1.15)]
+            .iter()
+            .map(|&(f, w)| ([o.grip_start + (seat_start - o.grip_start) * f, butt * w], CORK))
+            .collect();
+        strip(r.center, &cork);
+        strip(r.center, &[([seat_start, butt * 1.1], SEAT), ([o.length, butt * 1.1], SEAT)]);
+        for x in [seat_start, o.length - 0.5] {
+            strip(r.center, &[([x, butt * 1.2], FERRULE), ([x + 0.5, butt * 1.2], FERRULE)]);
+        }
+
+        let widest = o.blank.iter().map(|p| p[1]).fold(0.0, f64::max) * scale;
+        painter.text(
+            at(0.0, r.center + widest / 2.0) - egui::vec2(0.0, 4.0),
+            Align2::LEFT_BOTTOM,
+            r.name,
+            FontId::proportional(13.0),
+            palette::INK,
+        );
+    }
+
+    if let Some(pos) = plot.response.hover_pos() {
+        let p = plot.transform.value_from_position(pos);
+        let nearest = rows
+            .iter()
+            .min_by(|a, b| (a.center - p.y).abs().total_cmp(&(b.center - p.y).abs()));
+        if let Some(r) = nearest {
+            let on_cane = r.outline.blank.first().zip(r.outline.blank.last());
+            if on_cane.is_some_and(|(a, b)| (a[0]..=b[0]).contains(&p.x)) {
+                let mut text = format!("{}\n{:.1}\" from tip", r.name, p.x);
+                if let Some(d) = sample(&r.outline.blank, p.x) {
+                    text.push_str(&format!("\n{d:.4}\" flat to flat"));
+                }
+                if let Some(s) = sample(&r.stress, p.x) {
+                    text.push_str(&format!("\n{:.0}k oz/in²", s / 1000.0));
+                }
+                // Shown at once: `on_hover_text` waits for the pointer to rest,
+                // which is no good for reading along the rod.
+                egui::show_tooltip_at_pointer(
+                    ui.ctx(),
+                    ui.layer_id(),
+                    egui::Id::new("rod_readout"),
+                    |ui| ui.label(text),
+                );
+            }
+        }
+    }
+    ui.label(
+        egui::RichText::new(
+            "Length is to scale; thickness is exaggerated equally for every rod. The grip and \
+             reel seat are generic. Drag to pan, Ctrl/⌘ + scroll to zoom, double-click to reset.",
+        )
+        .weak(),
+    );
 }
 
 /// One weak line per rod whose stress/deflection plot rests on assumed inputs.
@@ -1243,6 +1476,7 @@ impl eframe::App for App {
 
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.view, PanelView::Chart, "Chart");
+                ui.selectable_value(&mut self.view, PanelView::Rod, "Rod");
                 ui.selectable_value(&mut self.view, PanelView::StationData, "Station Data");
                 ui.selectable_value(&mut self.view, PanelView::MillSettings, "Mill Settings");
                 ui.selectable_value(&mut self.view, PanelView::DeltaChart, "Dimension Changes");
@@ -1274,6 +1508,11 @@ impl eframe::App for App {
                                 plot_ui.line(Line::new(points).name(name).width(2.0));
                             }
                         });
+                }
+                PanelView::Rod => {
+                    let rods: Vec<&Taper> =
+                        self.selected.iter().map(|&i| &self.lib.models[i]).collect();
+                    rod_view(ui, &rods, &mut self.rod_thickness);
                 }
                 PanelView::StationData => {
                     if self.selected.len() != 1 {
