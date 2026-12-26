@@ -14,6 +14,7 @@ Legend: ✅ have · 🟡 partial · ❌ gap · ⛔ intentionally out of scope
 | Taper/model library | ✅ | ✅ | caneDNA merges 7 sources (881 rods) with per-taper **provenance**; RodDNA is one library |
 | Browse / search / filter | ✅ | ✅ | caneDNA filters by type/line-wt/pieces |
 | Dimension (taper) chart | ✅ | ✅ | |
+| **Side-view rod drawing** | ❌ | ✅ | "Rod" tab, also in design mode (`Taper::outline()`): length to scale, thickness exaggerated equally, shaded by stress, with ferrules and grip. Says when the grip or ferrules are assumed |
 | **Overlay-compare** many tapers | 🟡 | ✅ | caneDNA overlays arbitrary selections on one plot |
 | **Stress curves** (Garrison) | ✅ | ✅ | `Taper::stress_curve()` reconstructs RodDNA's own casting-load model (recovered by decompiling `RodDNA_v20.jar`); median ~6% relative error against the 58 records that ship stored stresses. A GUI "Stress" tab overlays it like the Chart tab |
 | Taper editing / transforms | ✅ | ✅ | Design mode edits stations, scales by multiplier/bias, inserts stations and solves for flat stress. RodDNA's linear-taper generator is not ported |
