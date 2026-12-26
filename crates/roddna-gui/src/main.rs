@@ -7,7 +7,7 @@
 use eframe::egui;
 use egui_plot::{Bar, BarChart, Legend, Line, Plot, PlotPoint, PlotPoints, Text, VLine};
 use roddna_core::{
-    CastingKb, DeflectionParams, GuideSpacingParams, Library, ModalParams, SolveParams, Taper,
+    CastingInput, CastingKb, DeflectionParams, GuideSpacingParams, Library, ModalParams, SolveParams, Taper,
 };
 use roddna_core::{parse_design_request, ActionClass, DesignRequest};
 
@@ -547,12 +547,14 @@ impl App {
                     if curve.is_empty() {
                         ui.label(
                             egui::RichText::new(
-                                "No stress curve — this design is missing a required input \
-                                 (line length/cast, impact factor, bamboo density, tip weight).",
+                                "No stress curve — this design needs a line weight (1–13) and a \
+                                 taper with no zero dimensions.",
                             )
                             .weak(),
                         );
                         ui.add_space(4.0);
+                    } else {
+                        assumption_notes(ui, [&design.taper], true);
                     }
                     let points: PlotPoints = curve.into_iter().collect();
                     Plot::new("design_stress")
@@ -608,6 +610,33 @@ impl App {
         if discard {
             self.design = None;
         }
+    }
+}
+
+/// One weak line per rod whose stress/deflection plot rests on assumed inputs.
+fn assumption_notes<'a>(
+    ui: &mut egui::Ui,
+    tapers: impl IntoIterator<Item = &'a Taper>,
+    uses_impact_factor: bool,
+) {
+    for t in tapers {
+        let assumed: Vec<String> = t
+            .casting_assumptions()
+            .into_iter()
+            .filter(|a| uses_impact_factor || a.input != CastingInput::ImpactFactor)
+            .map(|a| a.value)
+            .collect();
+        if assumed.is_empty() {
+            continue;
+        }
+        let name = t.name.as_deref().unwrap_or("(unnamed)");
+        ui.label(
+            egui::RichText::new(format!(
+                "{name}: not in source, assumed {}.",
+                assumed.join(", ")
+            ))
+            .weak(),
+        );
     }
 }
 
@@ -671,7 +700,7 @@ fn design_editor(ui: &mut egui::Ui, design: &mut DesignState) {
         }
         if !solvable {
             ui.label(
-                egui::RichText::new("(needs a rod with stress-model inputs)").weak(),
+                egui::RichText::new("(needs a line weight and a valid taper)").weak(),
             );
         }
     });
@@ -1372,10 +1401,9 @@ impl eframe::App for App {
                 }
                 PanelView::Stress => {
                     // Overlaid Garrison stress curves, same idiom as the
-                    // Chart tab. Rods missing a required input (line
-                    // weight/length/cast, impact factor, bamboo density, tip
-                    // weight) contribute no line rather than erroring — flag
-                    // them explicitly so an empty plot doesn't look broken.
+                    // Chart tab. Rods without a usable line weight or profile
+                    // contribute no line — flag them explicitly so an empty
+                    // plot doesn't look broken.
                     let missing: Vec<&str> = self
                         .selected
                         .iter()
@@ -1386,15 +1414,22 @@ impl eframe::App for App {
                     if !missing.is_empty() {
                         ui.label(
                             egui::RichText::new(format!(
-                                "No stress curve for: {} — this source library doesn't carry the \
-                                 physics inputs (line length/cast, impact factor, bamboo density, \
-                                 tip weight) the model needs. Only RodDNA-sourced records have them.",
+                                "No stress curve for: {} — the source gives no usable line weight \
+                                 (1–13) or taper, and those can't be assumed.",
                                 missing.join(", ")
                             ))
                             .weak(),
                         );
                         ui.add_space(4.0);
                     }
+                    assumption_notes(
+                        ui,
+                        self.selected
+                            .iter()
+                            .map(|&i| &self.lib.models[i])
+                            .filter(|t| !t.stress_curve().is_empty()),
+                        true,
+                    );
                     Plot::new("stress")
                         .legend(Legend::default())
                         .x_axis_label("Station (in from tip)")
@@ -1539,14 +1574,22 @@ impl eframe::App for App {
                     if !missing.is_empty() {
                         ui.label(
                             egui::RichText::new(format!(
-                                "No deflection for: {} — needs the same physics inputs as the \
-                                 stress model (only RodDNA-sourced records carry them).",
+                                "No deflection for: {} — the source gives no usable line weight \
+                                 (1–13) or taper, and those can't be assumed.",
                                 missing.join(", ")
                             ))
                             .weak(),
                         );
                         ui.add_space(4.0);
                     }
+                    // Load × above replaces the impact factor here.
+                    assumption_notes(
+                        ui,
+                        self.selected.iter().map(|&i| &self.lib.models[i]).filter(|t| {
+                            !t.casting_deflection(&self.deflection_params).is_empty()
+                        }),
+                        false,
+                    );
                     Plot::new("deflection")
                         .legend(Legend::default())
                         .x_axis_label("Along rod (in from butt)")
@@ -1591,6 +1634,14 @@ impl eframe::App for App {
                     if self.selected.is_empty() {
                         ui.label("Select one or more rods to classify their action.");
                     } else {
+                        assumption_notes(
+                            ui,
+                            self.selected
+                                .iter()
+                                .map(|&i| &self.lib.models[i])
+                                .filter(|t| t.action_profile(&self.modal_params).is_some()),
+                            true,
+                        );
                         egui::ScrollArea::vertical()
                             .id_salt("action_scroll")
                             .max_height(ui.available_height() * 0.7)
