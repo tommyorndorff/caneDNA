@@ -48,10 +48,19 @@ python3 scripts/convert_tapers.py            # RodDNA XML     -> data/sources/ro
 python3 scripts/import_hexrod.py --all       # drtapers.xlsx  -> data/sources/hexrod.json
 python3 scripts/import_taper_sheets.py       # taper sheets   -> data/sources/taper_sheets.json
 python3 scripts/build_library.py             # merge + dedupe -> data/tapers.json
+python3 scripts/build_taper_graph.py         # relationships  -> data/kb/taper_graph.json
 cargo build -p roddna-gui                    # re-embed the new library
 ```
 `build_library.py --tol <inches>` tunes dedup strictness; `--keep-all` disables
 dedup. `import_hexrod.py --maker <name>` imports only one maker.
+
+### Query the taper graph
+`data/kb/taper_graph.json` links tapers to their makers, duplicates, near-twins,
+casting feedback and lineage. The README's "Taper graph" section explains the edge
+types and has a DuckDB query to start from. To list every duplicate taper:
+```sh
+python3 scripts/build_taper_graph.py --duplicates
+```
 
 ## Where things live
 
@@ -61,7 +70,13 @@ dedup. `import_hexrod.py --maker <name>` imports only one maker.
 - **Add a new data source:** write a `scripts/import_<source>.py` that emits a
   list of model dicts (each with a `provenance` block) to
   `data/sources/<source>.json`, drop the raw file in `data/raw/`, then re-run
-  `build_library.py`. Update the Data Sources table in `README.md`.
+  `build_library.py` and `build_taper_graph.py`. Update the Data Sources table in
+  `README.md`.
+- **Fix a maker's spelling:** add it to `ALIASES` in `scripts/makers.py`, then
+  re-run `build_taper_graph.py`.
+- **Record that one taper came from another:** add it to `LINEAGE` in
+  `scripts/build_taper_graph.py` with a quote from the taper's notes. The build
+  fails if the quote isn't there.
 - **Change the UI:** everything is in `crates/roddna-gui/src/main.rs`
   (`App::update`). Keep platform-specific bits behind `cfg(target_arch)`.
 

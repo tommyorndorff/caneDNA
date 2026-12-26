@@ -143,6 +143,27 @@ deployed website). See the README "Design assistant (MCP)" section.
 Later: solve directly to a target action (needs B extended beyond flat-stress),
 grain-window objectives for spey, and multi-seed blending.
 
+### Taper graph (supports D) — ✅ data done, not yet used by the engine
+
+`data/kb/taper_graph.json` (from `scripts/build_taper_graph.py`) records which
+tapers are the same, nearly the same, or derived from one another, and which have
+casting feedback. The README's "Taper graph" section describes the format.
+
+It suggests and explains; it does not predict. A1–C still judge every design.
+What it could add to D:
+
+- **Varied seeds.** `Library::design()` returns one closest match. With `same_as`
+  and `similar_to` it could offer seeds from different families, without listing
+  one rod twice under two names.
+- **Borrowed feedback.** A new taper that lands near a well-discussed rod can cite
+  what casters said about that rod.
+- **Novelty check.** It can tell you that a design is nearly an existing rod.
+
+Limits: there are few spey tapers to connect, so it helps trout-spey work least,
+and most maker-level feedback is reputation, not evidence about one taper.
+
+Next: a `similar_tapers` MCP tool, then multi-family seeds in `design_rod`.
+
 ## Status snapshot
 
 | Stage | What | Status |
@@ -153,3 +174,4 @@ grain-window objectives for spey, and multi-seed blending.
 | B  | Inverse-design optimizer | ✅ done (flat-stress) |
 | C  | KB action model | ✅ done (first cut) |
 | D  | LLM design assistant | ✅ done (seed-driven engine) |
+| —  | Taper graph | 🟡 data built, not yet used by D |

@@ -5,12 +5,22 @@ Larry Tusoni's [RodDNA](http://www.highsierrarods.com/roddna.html). The long-ter
 goal is to explore and design rod patterns: 4-piece 5wt travel rods, double-handed
 spey rods with split joints, single-handed spey trout rods, and more.
 
-## Status: v0 — browse, filter & compare
+## What it does
 
 A GUI (Rust + [egui](https://github.com/emilk/egui)) that loads the full taper
 library, lets you search/filter rods (by type, line weight, pieces), and overlay
 any number of tapers on one plot to compare their profiles. Runs both as a **native
 desktop app** and as a **static web app** (WASM) deployable to Cloudflare Pages.
+
+Beyond browsing, it can:
+
+- **Analyze** a rod: stress curve, bending frequency, deflected shape and action class.
+- **Design** one: edit or scale a taper, solve for a flat stress curve, or describe
+  the rod you want in plain language.
+- **Build** it: planing-form and Morgan Hand Mill settings, guide spacing, CSV export.
+- **Look up** what casters said about a maker or model (Rodmakers archive).
+- **Trace** how tapers relate: duplicates, near-twins and lineage, in the
+  [taper graph](#taper-graph).
 
 ## Layout
 
@@ -19,11 +29,18 @@ data/
   raw/                 original source files (RodDNA XML, drtapers.xlsx, taper sheets)
   sources/             per-source typed JSON, one file per importer (generated)
   tapers.json          merged, deduped library the app loads (generated)
+  kb/casting_kb.json   casting feedback mined from the RMA archive (generated)
+  kb/mhm_kb.json       Morgan Hand Mill reference data (generated)
+  kb/taper_graph.json  how tapers, makers and feedback relate (generated)
 scripts/
   convert_tapers.py      RodDNA XML       -> data/sources/roddna.json
   import_hexrod.py       drtapers.xlsx    -> data/sources/hexrod.json
   import_taper_sheets.py taper sheets xlsx-> data/sources/taper_sheets.json
+  import_*.py            the smaller hand-transcribed and prototype sources
   build_library.py       merge + dedup    -> data/tapers.json
+  build_casting_kb.py    RMA archive      -> data/kb/casting_kb.json
+  makers.py              maker spellings  -> one canonical maker
+  build_taper_graph.py   tapers + feedback-> data/kb/taper_graph.json
 crates/
   roddna-core/         data model + JSON loading (no GUI deps; unit-tested)
   roddna-gui/          eframe/egui app — native desktop AND web (WASM)
@@ -85,8 +102,54 @@ python3 scripts/build_casting_kb.py     # -> data/kb/casting_kb.json (45 makers)
 ```
 
 The large archive is gitignored (fetch it locally); the derived, attributed KB is
-committed. This is v1 (maker-level, sentence co-occurrence) — surfacing it next to
-tapers in the GUI and linking at the model level are the next steps.
+committed. Feedback is linked by maker and, where a sentence also names one, by
+model. The GUI shows it beneath the taper plot.
+
+## Taper graph
+
+`data/kb/taper_graph.json` records how the rods in the library relate to each
+other. It is a plain JSON file, not a database, generated from `tapers.json` and
+the casting knowledge base (no downloads needed):
+
+```sh
+python3 scripts/build_taper_graph.py                # -> data/kb/taper_graph.json
+python3 scripts/build_taper_graph.py --duplicates   # also list duplicate tapers
+```
+
+Nodes are tapers (881), makers (84) and casting-feedback entries (160). Edges:
+
+| Edge | Count | Meaning |
+|------|-------|---------|
+| `made_by` | 858 | Taper to maker, with spellings merged ("PHY" and "Young P.H." are both Paul H. Young) |
+| `same_taper` | 277 | Same dimensions under two names: no station differs by more than 0.0015" |
+| `similar_to` | 626 | Near-twins: average difference up to 0.004", worst station up to 0.012" |
+| `has_feedback` | 370 | Casting feedback for the model or, more weakly, the maker's reputation |
+| `derived_from` | 8 | Hand-curated lineage, each backed by a quote from the taper's notes |
+
+Every edge has a `confidence` and the `evidence` behind it. `same_taper` and
+`similar_to` only compare rods with the same stated geometry and lengths within 3",
+and they ignore the grip. They compare shape, so two matching rods can still be
+rated for different lines.
+
+The graph shows that the library holds **225 groups of the same taper under
+different names**, mostly one rod listed by two sources. They stay in the library.
+Tapers in a group share a `same_as` value, so a tool can treat them as one.
+
+The apps don't read the graph yet. Until they do, you can query it directly, for
+example with [DuckDB](https://duckdb.org), which needs no import step:
+
+```sql
+-- the closest relatives of a rod
+WITH e AS (
+  SELECT unnest(edges, recursive := true)
+  FROM read_json('data/kb/taper_graph.json')
+)
+SELECT "from", "to", type, mean_diff_in
+FROM e
+WHERE type IN ('same_taper', 'similar_to')
+  AND 'taper:PHY Para 15' IN ("from", "to")
+ORDER BY mean_diff_in;
+```
 
 ## Build & run (native)
 
@@ -126,6 +189,7 @@ python3 scripts/convert_tapers.py
 python3 scripts/import_hexrod.py --all        # or --maker Cattanach
 python3 scripts/import_taper_sheets.py
 python3 scripts/build_library.py              # merge + dedupe -> data/tapers.json
+python3 scripts/build_taper_graph.py          # relate them -> data/kb/taper_graph.json
 ```
 
 ## Design assistant (MCP)
@@ -184,15 +248,15 @@ in caneDNA's design mode to refine.
 
 ## Roadmap (next)
 
-- **Release automation:** adopt [Conventional Commits](https://www.conventionalcommits.org)
-  and cut tagged releases (SemVer) from commit history (e.g. release-please).
-- **Compiled release artifacts:** attach built binaries to each tagged release —
-  native builds (macOS/Linux/Windows) and the WASM web bundle.
+- **Taper graph:** _v1 done_ — see [Taper graph](#taper-graph). Next: a
+  `similar_tapers` MCP tool, and design seeds drawn from several different
+  families instead of a single closest match.
 - **Casting knowledge base:** _v2 done_ — selecting a rod shows cited casting
   feedback (RMA archive) beneath the taper plot, matched at the **model level**
   when possible (e.g. "Payne 98") and falling back to the maker, with **action
   tags** (fast/slow/parabolic/delicate/…) summarised and per-snippet. Next: filter
   the rod list by action, and tighten model-match precision.
+
 ### Design engine (beyond RodDNA)
 
 Turning caneDNA from a taper browser/editor into a taper **design** tool — a
@@ -230,9 +294,8 @@ feature matrix. Gap-driven order:
    decompiling `RodDNA_v20.jar`), validated to ~6% median error against the 58
    records that ship stored stresses. Rods from other sources get RodDNA's usual
    values for missing inputs (line cast is guessed from rod length, ferrules from
-   piece count and width at each joint), and the GUI lists what was assumed. Foundation for taper design. Not yet done:
-   extending to a full **casting deflection analysis** (hexrod.net-style):
-   deflected rod shape + stress-vs-station graphs from adjustable MOE/impact-factor inputs.
+   piece count and width at each joint), and the GUI lists what was assumed. Foundation for taper design; the
+   hexrod.net-style **casting deflection analysis** followed as stage A2b above.
 2. _Done_ — **Taper design/edit mode** — an in-memory design session (GUI):
    clone a seed taper, edit stations, apply scale (`Taper::scaled`), insert
    ferrule stations (`Taper::insert_station`), with live-recomputed

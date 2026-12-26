@@ -11,19 +11,20 @@ Legend: ✅ have · 🟡 partial · ❌ gap · ⛔ intentionally out of scope
 
 | Capability | RodDNA | caneDNA | Notes |
 |---|---|---|---|
-| Taper/model library | ✅ | ✅ | caneDNA merges 3 sources (873 rods) with per-taper **provenance**; RodDNA is one library |
+| Taper/model library | ✅ | ✅ | caneDNA merges 7 sources (881 rods) with per-taper **provenance**; RodDNA is one library |
 | Browse / search / filter | ✅ | ✅ | caneDNA filters by type/line-wt/pieces |
 | Dimension (taper) chart | ✅ | ✅ | |
 | **Overlay-compare** many tapers | 🟡 | ✅ | caneDNA overlays arbitrary selections on one plot |
 | **Stress curves** (Garrison) | ✅ | ✅ | `Taper::stress_curve()` reconstructs RodDNA's own casting-load model (recovered by decompiling `RodDNA_v20.jar`); median ~6% relative error against the 58 records that ship stored stresses. A GUI "Stress" tab overlays it like the Chart tab |
-| Taper editing / transforms | ✅ | ❌ | RodDNA: linear taper, station&dimensions, dimensions-only, station multiplier/bias |
+| Taper editing / transforms | ✅ | ✅ | Design mode edits stations, scales by multiplier/bias, inserts stations and solves for flat stress. RodDNA's linear-taper generator is not ported |
 | **Planing-form settings** (60° form depths) | ✅ | ✅ | `Taper::planing_form_depths()` reconstructs RodDNA's own per-geometry depth formula (Hex/Quad/Penta, recovered by decompiling `RodDNA_v20.jar`'s `PrintPlaningFormSettings`). A GUI "Planing Form" tab shows station/dimension/depth for the selected rod |
 | **Guide spacing** calc + report | 🟡 | ✅ | `Taper::guide_spacing()` is an original static-deflection calculator (RodDNA's own "guide spacing" turned out to be a lookup table, not a formula — see roadmap #4). A GUI "Guide Spacing" tab shows the computed placements next to any stored `guide_spacings` for comparison |
 | Ferrule sizing / placement | ✅ | 🟡 | Fields captured & shown; no sizing logic |
-| Multi-geometry (Hex/Penta/Quad/Rect) | ✅ | 🟡 | Data carries `const_type`; plotting is flat-to-flat (geometry-agnostic). Stress/planing will need geometry |
-| Reports / print / PDF export | ✅ | ❌ | RodDNA uses iText/JFreeReport; caneDNA has no taper export yet |
+| Multi-geometry (Hex/Penta/Quad/Rect) | ✅ | 🟡 | Data carries `const_type`; plotting is flat-to-flat. Stress, planing-form and mill settings are geometry-aware for Hex/Quad/Penta only |
+| Reports / print / PDF export | ✅ | ❌ | RodDNA uses iText/JFreeReport; caneDNA exports CSV and station files (next row) but has no printable or PDF sheet |
 | Taper export (CSV / shop format) | 🟡 | ✅ | `Taper::to_csv()`/`to_station_file()`, both carrying a provenance comment header. Native saves via a file dialog (`rfd`); web triggers a browser download (Blob + anchor click) — no backend either way |
 | **Casting knowledge base** | ❌ | ✅ | caneDNA links RMA-listserv casting feedback to makers/models w/ action tags — novel |
+| **Taper relationship graph** | ❌ | ✅ | `data/kb/taper_graph.json` links duplicates, near-twins, makers, feedback and lineage. Data only so far; the apps don't read it yet |
 | Cross-platform native + **web (WASM)** | ❌ (Java desktop) | ✅ | Single binary + static Cloudflare-hosted web app |
 | Reproducible data pipeline | ❌ | ✅ | Scripted importers + merge/dedup |
 | Versioned releases + artifacts | ❌ | ✅ | Conventional Commits → release-please, native + WASM builds |
