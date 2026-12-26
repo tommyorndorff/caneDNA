@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/tommyorndorff/caneDNA/compare/v0.9.0...v0.10.0) (2026-12-26)
+
+
+### Features
+
+* add trout spey and Euro nymph prototype tapers ([#37](https://github.com/tommyorndorff/caneDNA/issues/37)) ([b4bc3ed](https://github.com/tommyorndorff/caneDNA/commit/b4bc3ed3009ba8f73844366328f1852a0795fd19))
+
+
+### Bug Fixes
+
+* label stress in oz/in² instead of psi ([#36](https://github.com/tommyorndorff/caneDNA/issues/36)) ([e272f1d](https://github.com/tommyorndorff/caneDNA/commit/e272f1ded16d23f3c160c0fc637fbdff65fca86f))
+
 ## [0.9.0](https://github.com/tommyorndorff/caneDNA/compare/v0.8.0...v0.9.0) (2026-12-26)
 
 
