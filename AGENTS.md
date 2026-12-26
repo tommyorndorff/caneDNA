@@ -36,6 +36,7 @@ scripts/
   import_rma_spinning.py       RMA list posts   -> data/sources/rma_spinning.json (hand-transcribed)
   import_hexrod.py             drtapers.xlsx    -> data/sources/hexrod.json
   import_taper_sheets.py       taper-sheets xlsx-> data/sources/taper_sheets.json
+  import_gemini_prototypes.py  AI-drafted, unbuilt prototypes -> data/sources/gemini_prototypes.json
   build_library.py             merge + dedupe   -> data/tapers.json
   fetch_rma.py                 download RMA listserv archive -> data/raw/ (gitignored)
   parse_rma.py                 parse RMA archive into messages (iter_messages)
@@ -55,7 +56,7 @@ docs/
   test. `roddna-gui` is the eframe/egui UI and depends on core.
 - **The library is a build artifact.** Python importers each read one source into
   `data/sources/<name>.json`; `build_library.py` merges them into
-  `data/tapers.json` (currently **879 models** from 6 sources). The GUI embeds
+  `data/tapers.json` (currently **881 models** from 7 sources). The GUI embeds
   that file at compile time via `include_str!`, so the app — native or web — needs
   no runtime data files or backend.
 - **Dedup is dimension-aware.** `build_library.py` collapses two records only when
