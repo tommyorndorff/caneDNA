@@ -54,7 +54,7 @@ target, solve for the station dimensions that hit it. Manual today via
 
 **First cut — spec (decided):**
 
-- **Target = a flat stress curve** at a user-chosen psi. This is the classic
+- **Target = a flat stress curve** at a user-chosen stress (oz/in²). This is the classic
   Garrison "flatten the stress curve" design move, and A1 (`stress_curve`) is
   the best-validated engine to solve against. Frequency (A2) and shape (A2b)
   targets are deferred — a single frequency is badly underdetermined, and A2b
@@ -73,7 +73,7 @@ target, solve for the station dimensions that hit it. Manual today via
   Tip dimension is *not* pinned and no explicit smoothness penalty is applied
   in the first cut — a flat-stress target over a smooth moment field already
   yields a smooth taper.
-- **API:** `Taper::solve_to_stress(target_psi, &SolveParams) -> Taper`, built on
+- **API:** `Taper::solve_to_stress(target_stress, &SolveParams) -> Taper`, built on
   the existing shared `casting_moments()`. Wires into `DesignState` design mode
   as a "Solve to flat stress" control with live Stress-tab re-render.
 
