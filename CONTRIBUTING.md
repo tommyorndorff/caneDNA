@@ -15,9 +15,9 @@ rods. Start with [`AGENTS.md`](AGENTS.md) for project context and
 
 - **Conventional Commits.** Use `feat:`, `fix:`, `chore:`, `docs:`, etc. Releases
   and the changelog are generated from commit messages (release-please).
-- **Don't hand-edit generated data.** `data/tapers.json` and `data/sources/*.json`
-  are produced by the scripts in `scripts/`. Change an importer or
-  `build_library.py` and re-run the pipeline instead.
+- **Don't hand-edit generated data.** `data/tapers.json`, `data/sources/*.json` and
+  `data/kb/*.json` are produced by the scripts in `scripts/`. Change the script
+  and re-run the pipeline instead, ending with `build_taper_graph.py`.
 - **Preserve attribution.** Every taper carries a `provenance` block. Keep it
   intact, and if you add a new data source, credit it in the Data Sources table
   in `README.md` and note its license.

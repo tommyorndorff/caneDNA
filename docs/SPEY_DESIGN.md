@@ -85,10 +85,11 @@ explicit and lets us target a specific loading feel for a given grain window.
       unit-tested against the 58 records that ship stored `stresses` (median
       ~6% error).
 - [x] Overlay the computed stress curve in the GUI (new "Stress" plot tab alongside the taper).
-- [ ] **Design mode**: load a seed taper, edit stations, live-recompute stress and
-      grain response; scale by multiplier/bias; add/split ferrule stations.
+- [x] **Design mode**: load a seed taper, edit stations, live-recompute stress;
+      scale by multiplier/bias; insert ferrule stations.
+- [ ] Grain response in design mode (does the rod load in its head-grain window?).
 - [ ] Seed presets for the two target classes above.
-- [ ] Export candidate taper (CSV / station file).
+- [x] Export candidate taper (CSV / station file).
 
 ## Open questions to settle with the user
 
