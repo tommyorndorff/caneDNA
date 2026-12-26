@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/tommyorndorff/caneDNA/compare/v0.8.0...v0.9.0) (2026-12-26)
+
+
+### Features
+
+* estimate ferrule weights for rods with no ferrule data ([#33](https://github.com/tommyorndorff/caneDNA/issues/33)) ([063022e](https://github.com/tommyorndorff/caneDNA/commit/063022e1d2dd6fbf728e8c48499ad5f188eeaa66))
+
+
+### Bug Fixes
+
+* correct lengths and tapers for the Tom Morgan rods ([#35](https://github.com/tommyorndorff/caneDNA/issues/35)) ([aaa7bd3](https://github.com/tommyorndorff/caneDNA/commit/aaa7bd32a5fe004246e762f734bc92d89917edd4))
+
 ## [0.8.0](https://github.com/tommyorndorff/caneDNA/compare/v0.7.0...v0.8.0) (2026-12-26)
 
 
