@@ -4,12 +4,12 @@
 Source: data/raw/2019_bamboo_taper_sheets.xlsx — one rod per worksheet, each a
 "Finished Rod Measurement" sheet with a top-left metadata block (Length, Line
 Size, Ferrule, Diameter, Copyright) and a station table split into Tip and Butt
-section columns. A guide-station table sits below the taper table and is ignored.
+(and, on the three-piece sheet, Mid) section columns. A guide-station table sits below the taper table and is ignored.
 
 The Tip/Butt header columns vary by sheet, so they are detected per sheet rather
-than hard-coded. Each rod is stored losslessly: the raw tip and butt sections are
-kept under provenance.extra.sections, and a continuous assembled profile
-(tip then butt) is written to `dimensions`/`stations` for plotting.
+than hard-coded. Each rod is stored losslessly: the raw sections are
+kept under provenance.sections, and a continuous assembled profile
+cut to the rod's real length is written to `dimensions`/`stations` for plotting.
 
 Output: data/sources/taper_sheets.json
 Requires openpyxl. Run build_library.py afterwards to merge into tapers.json.
@@ -31,6 +31,28 @@ STATION_RE = re.compile(r"^-?\d+(\.\d+)?\"$")  # e.g. -5"  0"  5"  10"
 # Sheets that are templates, not real rods.
 SKIP_SHEETS = {"Master"}
 
+# These sheets still show the Master template's length, line, ferrule and
+# diameter. Length, line weight and the butt's position come from the same
+# taper published elsewhere in the library.
+TEMPLATE_META = {
+    "PHY 17 8.5 8wt": {
+        "length": 102.0,
+        "line_weight": 8.0,
+        "butt_start": 55.0,
+        "note": "The sheet's length, line and ferrule are unedited template values. "
+                "Length and line weight are from the sheet name; the butt is placed "
+                "to match PHY Para 17 version 1, which has the same dimensions.",
+    },
+    "Sir D": {
+        "length": 84.0,
+        "line_weight": 4.0,
+        "butt_start": 40.0,
+        "note": "The sheet's length, line and ferrule are unedited template values. "
+                "Length, line weight and butt position are from Cattanach's "
+                "Sir D 7042, which has the same tip dimensions.",
+    },
+}
+
 
 def g(row, i):
     return row[i] if i < len(row) else None
@@ -51,19 +73,64 @@ def first_number(s):
     return float(m.group()) if m else None
 
 
+def length_inches(s):
+    """Rod length in inches from text such as 7', 7'6" or 8'3"."""
+    m = re.fullmatch(r"(\d+)'\s*(?:(\d+(?:\.\d+)?)\")?", str(s or "").strip())
+    return int(m.group(1)) * 12 + float(m.group(2) or 0) if m else None
+
+
+def ferrule_note(s):
+    m = re.match(r"F\.?\s*(\d+/64)", s.strip()) if isinstance(s, str) else None
+    return m.group(1) if m else None
+
+
+def section_dim(section, pos):
+    """Dimension at `pos` inches along a section, interpolated between rows."""
+    for (p0, d0), (p1, d1) in zip(section, section[1:]):
+        if p0 <= pos <= p1:
+            return round(d0 + (d1 - d0) * (pos - p0) / (p1 - p0), 4)
+    raise ValueError(f"no dimension at {pos} in")
+
+
+def assemble(sections, length, butt_start=None):
+    """Join equal-length sections into one tip-to-butt profile.
+
+    A section's 0" row is its tip-side end. The -5" row and the rows past the
+    section's length are extensions for planing (the sheets label them
+    "extended"), so they are dropped. At a joint the lower section's dimension
+    is used. `butt_start` overrides where the butt's 0" row falls.
+    """
+    size = length / len(sections)
+    starts = [i * size for i in range(len(sections))]
+    if butt_start is not None:
+        starts[-1] = butt_start
+    stations, dims = [], []
+    for section, start, end in zip(sections, starts, starts[1:] + [length]):
+        for pos, dim in section:
+            if pos >= 0 and start + pos < end:
+                stations.append(start + pos)
+                dims.append(dim)
+    stations.append(length)
+    dims.append(section_dim(sections[-1], length - starts[-1]))
+    return stations, dims
+
+
 def find_header(rows):
-    """Locate (row_idx, tip_col, butt_col) of the Tip/Butt table header."""
+    """Locate (row_idx, tip_col, mid_col, butt_col) of the section table header.
+    mid_col is None except on three-piece sheets."""
     for i, r in enumerate(rows):
-        tip_col = butt_col = None
+        tip_col = mid_col = butt_col = None
         for j in range(min(len(r), 20)):
             v = g(r, j)
             if isinstance(v, str):
                 if v.strip() == "Tip":
                     tip_col = j
+                elif v.strip() == "Mid":
+                    mid_col = j
                 elif v.strip() == "Butt":
                     butt_col = j
         if tip_col is not None and butt_col is not None:
-            return i, tip_col, butt_col
+            return i, tip_col, mid_col, butt_col
     return None
 
 
@@ -88,39 +155,39 @@ def parse_sheet(ws):
     hdr = find_header(rows)
     if hdr is None:
         return None
-    hrow, tip_col, butt_col = hdr
+    hrow, tip_col, mid_col, butt_col = hdr
     tip_dim_col = tip_col + 1  # tip dims sit one column right of the station labels
 
-    tip, butt = [], []
+    tip, mid, butt = [], [], []
+    tip_ferrule = butt_ferrule = None
     for r in rows[hrow + 1:]:
         st = g(r, tip_col)
         if not (isinstance(st, str) and STATION_RE.match(st.strip())):
             continue
         pos = float(st.strip().rstrip('"'))
-        td, bd = num(g(r, tip_dim_col)), num(g(r, butt_col))
-        if td is not None:
-            tip.append([pos, td])
-        if bd is not None:
-            butt.append([pos, bd])
+        for section, col in ((tip, tip_dim_col), (mid, mid_col), (butt, butt_col)):
+            d = num(g(r, col)) if col is not None else None
+            if d is not None:
+                section.append([pos, d])
+        # Three-piece sheets note each ferrule beside its joint ("F. 10/64").
+        tip_ferrule = tip_ferrule or ferrule_note(g(r, tip_dim_col + 1))
+        butt_ferrule = butt_ferrule or ferrule_note(g(r, butt_col + 1))
 
-    if not tip or all(d == 0 for _, d in tip):
+    if not tip or not butt or all(d == 0 for _, d in tip):
         return None  # template / empty
 
-    # Assemble a continuous profile: tip section, then butt section shifted to
-    # continue after it. Ferrule overlap is not reconciled (raw sections kept).
-    inc = 5.0
-    dims = [d for _, d in tip]
-    stations = [i * inc for i in range(len(tip))]
-    if butt:
-        offset = stations[-1] + inc
-        base = butt[0][0]
-        dims += [d for _, d in butt]
-        stations += [offset + (p - base) for p, _ in butt]
+    title = ws.title.strip()
+    fix = TEMPLATE_META.get(title)
+    length = fix["length"] if fix else length_inches(meta_value(rows, "Length"))
+    if not length:
+        return None
+    sections = [tip, mid, butt] if mid else [tip, butt]
+    stations, dims = assemble(sections, length, fix and fix["butt_start"])
 
-    length_ft = first_number(meta_value(rows, "Length"))
-    line = first_number(meta_value(rows, "Line Size"))
-    ferrule = meta_value(rows, "Ferrule")
-    diameter = first_number(meta_value(rows, "Diameter"))
+    # On template sheets these are all the template's own values.
+    line = fix["line_weight"] if fix else first_number(meta_value(rows, "Line Size"))
+    ferrule = None if fix else meta_value(rows, "Ferrule")
+    diameter = None if fix else first_number(meta_value(rows, "Diameter"))
     cp = copyright_text(rows)
 
     provenance = {
@@ -130,20 +197,21 @@ def parse_sheet(ws):
         "collection": "2019_bamboo_taper_sheets.xlsx",
         "license": cp or "see workbook copyright notice",
         "imported": IMPORT_DATE,
-        "sections": {"tip": tip, "butt": butt},
+        "sections": {"tip": tip, **({"mid": mid} if mid else {}), "butt": butt},
         "const_inferred": True,
         "butt_diameter_in": diameter,
     }
 
-    return {
-        "name": ws.title.strip(),
+    model = {
+        "name": title,
         "type": "Fly-Rod",
         "const_type": "Hex",  # Tom Morgan / PHY rods are hex (inferred)
-        "length": round(length_ft * 12, 1) if length_ft else None,
+        "length": length,
         "line_weight": line,
-        "ferrule1_size": str(ferrule).strip() if ferrule else None,
+        "pieces": len(sections),
+        "ferrule1_size": str(ferrule).strip() if ferrule else tip_ferrule,
         "station_increment": 5,
-        "notes": cp,
+        "notes": "\n".join(filter(None, [cp, fix and fix["note"]])),
         "dimensions": dims,
         "stations": stations,
         "stresses": [],
@@ -151,6 +219,12 @@ def parse_sheet(ws):
         "guide_sizes": [],
         "provenance": provenance,
     }
+    if model["ferrule1_size"]:
+        model["ferrule1_loc"] = length / len(sections)
+    if mid and butt_ferrule:
+        model["ferrule2_size"] = butt_ferrule
+        model["ferrule2_loc"] = 2 * length / 3
+    return model
 
 
 def main():

@@ -60,6 +60,11 @@ def same_taper(a, b, tol):
     return all(abs(x - y) <= tol for x, y in zip(da, db))
 
 
+def overrun(m):
+    """Inches the taper's last nonzero station runs past the rod's length."""
+    used = [s for s, d in zip(m.get("stations") or [], m.get("dimensions") or []) if d]
+    return used[-1] - m["length"] if used and m.get("length") else 0
+
 def dedup(models, tol):
     """Collapse only true duplicates (name + taper match). Keeps same-name rods
     with different tapers, disambiguating their display names. Returns
@@ -131,6 +136,14 @@ def main():
         print(f"dedup: {total_in} -> {len(models)} ({dropped} true duplicates "
               f"dropped @ tol {args.tol}\"; {distinct} names kept with >1 distinct "
               f"taper)", file=sys.stderr)
+
+    # Up to one 5" station past the end is normal; more suggests a bad import.
+    long = [m for m in models if overrun(m) > 5]
+    if long:
+        print(f"warning: {len(long)} tapers run more than 5\" past the rod's length:",
+              file=sys.stderr)
+        for m in long:
+            print(f"  {m['name']} ({src(m)}): {overrun(m):g}\"", file=sys.stderr)
 
     # Distinct source libraries represented, for the summary line.
     sources = sorted({

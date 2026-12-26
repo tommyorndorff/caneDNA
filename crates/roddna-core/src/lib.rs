@@ -3029,6 +3029,35 @@ mod tests {
     }
 
     #[test]
+    fn morgan_sheet_tapers_end_at_the_rod_length() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/tapers.json");
+        let text = std::fs::read_to_string(path).expect("read tapers.json");
+        let lib = Library::from_json(&text).expect("parse library");
+        let rods: Vec<&Taper> = lib
+            .models
+            .iter()
+            .filter(|t| {
+                t.provenance.as_ref().and_then(|p| p.source.as_deref())
+                    == Some("2019 Bamboo Taper Sheets (Tom Morgan)")
+            })
+            .collect();
+        assert_eq!(rods.len(), 11);
+        for t in &rods {
+            assert_eq!(t.stations.last().copied(), t.length, "{:?}", t.name);
+            assert!(t.stations.windows(2).all(|w| w[0] < w[1]), "{:?}", t.name);
+            assert!(t.dimensions.iter().all(|&d| d > 0.0), "{:?}", t.name);
+            assert!(!t.stress_curve().is_empty(), "{:?}", t.name);
+        }
+        let find = |name: &str| *rods.iter().find(|t| t.name.as_deref() == Some(name)).unwrap();
+        assert_eq!(find("76\" 4wt (2pc)").length, Some(90.0));
+        let three = find("76\" 4wt (3pc)");
+        assert_eq!(
+            three.casting_ferrules(),
+            [(30.0, "10/64".to_string()), (60.0, "15/64".to_string())]
+        );
+    }
+
+    #[test]
     fn estimated_ferrules_beat_omitting_them() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/tapers.json");
         let text = std::fs::read_to_string(path).expect("read tapers.json");
