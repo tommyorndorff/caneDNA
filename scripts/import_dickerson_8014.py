@@ -17,6 +17,12 @@ side (.236) is recorded at 48" and the tip side is noted in `notes`.
 Only the 1949 columns are imported; the 1952 columns of the same table
 (slightly different dimensions, 15/64" ferrule) are not.
 
+A second model, "Dickerson 8014 (1949, bare cane)", applies the book's
+"deduct .006-inch" note: every dimension is printed - .006. This matches the
+handwritten radii on the owner's annotated copy (radius = (printed - .006)/2,
+e.g. .360 -> .177, .222 -> .108); those are stored here as diameters so they
+compare directly with the rest of the library.
+
 Output: data/sources/dickerson_8014.json
 Run build_library.py afterwards to merge into tapers.json.
 """
@@ -33,14 +39,35 @@ TABLE_1949 = [
     (40, .260, .106), (45, .242, .090), (48, .236, .081),
 ]
 
-points = {}
-for n, butt, tip in TABLE_1949:
-    points[float(96 - n)] = butt
-    points[float(48 - n)] = tip
-# station 48 appears in both sections; butt side (.236) wins (see docstring).
-points[48.0] = 0.236
-stations = sorted(points)
-dimensions = [points[s] for s in stations]
+VARNISH = 0.006  # "Deduct .006-inch" (book note)
+
+# Handwritten radii from the annotated copy (butt, tip), n = 0..48. The first two
+# butt values are hard to read in the photo; they are (.375-.006)/2 = .1845.
+HANDWRITTEN_RADII = {
+    0: (.1845, .108), 5: (.1845, .103), 10: (.177, .097), 15: (.163, .0905),
+    20: (.157, .084), 25: (.1485, .077), 30: (.1405, .0695), 35: (.135, .0595),
+    40: (.127, .05), 45: (.118, .042), 48: (.115, .0375),
+}
+for n, butt, tip in TABLE_1949:  # sanity: handwritten radii == (printed - .006)/2
+    hb, ht = HANDWRITTEN_RADII[n]
+    assert abs(hb - (butt - VARNISH) / 2) < 6e-4, (n, "butt", hb, butt)
+    assert abs(ht - (tip - VARNISH) / 2) < 6e-4, (n, "tip", ht, tip)
+
+
+def build(table):
+    points = {}
+    for n, butt, tip in table:
+        points[float(96 - n)] = butt
+        points[float(48 - n)] = tip
+    # station 48 appears in both sections; butt side wins (see docstring).
+    points[48.0] = table[-1][1]
+    stations = sorted(points)
+    return stations, [round(points[s], 4) for s in stations]
+
+
+stations, dimensions = build(TABLE_1949)
+bare_table = [(n, round(b - VARNISH, 4), round(t - VARNISH, 4)) for n, b, t in TABLE_1949]
+bare_stations, bare_dimensions = build(bare_table)
 
 model = {
     "name": "Dickerson 8014 (1949)",
@@ -79,5 +106,28 @@ model = {
     },
 }
 
-OUT.write_text(json.dumps([model], indent=2), encoding="utf-8")
-print(f"wrote {OUT} (1 model, {len(stations)} stations)")
+bare = json.loads(json.dumps(model))  # deep copy
+bare.update({
+    "name": "Dickerson 8014 (1949, bare cane)",
+    "dimensions": bare_dimensions,
+    "stations": bare_stations,
+    "notes": (
+        "Dickerson 8014, 1949 version; 8' 2-piece, 6-weight. Same table as "
+        "'Dickerson 8014 (1949)' with the book's \"deduct .006-inch\" applied to "
+        "every dimension, i.e. estimated bare-cane (unvarnished) dimensions. "
+        "Cross-checked against handwritten radii on an annotated copy of the "
+        "page ((printed - .006)/2). Geometry (hex vs. quad) is not stated. "
+        "Station layout and the ferrule step (.230 tip side vs .230 butt side "
+        "recorded at 48\") follow the varnished entry; tip-section stations land "
+        "at 3, 8, 13... inches from the tip."
+    ),
+})
+URL = "https://www.reddit.com/r/flyfishing/comments/1ysxr1k/lets_make_a_bamboo_fly_rod_part_3/"
+bare["notes"] += f" Annotated page photo from {URL}"
+bare["provenance"]["source_url"] = URL
+bare["notes"] = bare["notes"].replace(
+    "(.230 tip side vs .230 butt side recorded at 48\")",
+    "(tip side .216 vs butt side .230, the latter recorded at 48\")")
+
+OUT.write_text(json.dumps([model, bare], indent=2), encoding="utf-8")
+print(f"wrote {OUT} (2 models, {len(stations)} stations each)")
