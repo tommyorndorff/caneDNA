@@ -56,7 +56,7 @@ crates/
 
 ## Data
 
-**881 rod models** merged from seven sources (see Data Sources below), covering
+**882 rod models** merged from seven sources (see Data Sources below), covering
 Fly / Dry-Fly / Spey / Spinning / Casting rods in Hex / Penta / Quad / Rectangular
 construction. Each record carries length, line weight, ferrule specs, notes, the
 `dimensions` taper (flat-to-flat cross-section, in inches, at each station), and a
@@ -83,6 +83,7 @@ import date). Please preserve attribution if you reuse this data.
 | [Rodmakers list (RMA) archive (mirrored on hexrod.net)](https://www.hexrod.net/Tapers/More_rodmakers_tapers/index.html) | Robert Holder (Ibantik Spinner 6' UL); "Gary" (P.H. Young Spinmaster 7'2") | **Unspecified** — public mailing-list posts, attributed per poster; remove on request | Two hand-transcribed spinning tapers (`scripts/import_rma_spinning.py`); hex/quad not stated in the posts |
 | Rod Design (book), p. 47 | Dickerson 8014 (1949); (1949, bare cane); (1952) | Published dimensions of a historical rod; attribution preserved, remove on request | Three hand-transcribed tapers (`scripts/import_dickerson_8014.py`): as published (over varnish) with the book's .006" deducted (bare cane), and the 1952 revision (15/64" ferrule); hex/quad not stated |
 | Prototypes (AI-drafted, unbuilt) | Google Gemini, revised with Claude | AI-generated designs | 11' 3wt trout spey and 10' 2/3wt Euro nymph, scalloped hollow (`scripts/import_gemini_prototypes.py`); planned builds, not proven tapers |
+| Prototypes (AI-drafted, unbuilt) | Claude, with caneDNA's stress model | AI-generated design | 10'6" 2/3wt trout spey (`scripts/import_claude_prototypes.py`); unbuilt and untested |
 
 > Note: the Hexrod library has no stated license. It is included here with
 > attribution while permission/licensing is confirmed with the source.
@@ -118,7 +119,7 @@ python3 scripts/build_taper_graph.py                # -> data/kb/taper_graph.jso
 python3 scripts/build_taper_graph.py --duplicates   # also list duplicate tapers
 ```
 
-Nodes are tapers (881), makers (84) and casting-feedback entries (160). Edges:
+Nodes are tapers (882), makers (84) and casting-feedback entries (160). Edges:
 
 | Edge | Count | Meaning |
 |------|-------|---------|
@@ -209,7 +210,7 @@ It exposes two tools:
   seed filter) becomes an adapted taper: the closest-fitting library rod is
   rescaled and retuned to the request, returned station-by-station with its
   achieved action and a rationale.
-- **`list_tapers`** — browse or search the embedded library (881 attributed
+- **`list_tapers`** — browse or search the embedded library (882 attributed
   tapers) to ground a choice or pick a seed.
 
 The library is embedded at compile time, so the server is a single
