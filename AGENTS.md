@@ -41,6 +41,7 @@ scripts/
   import_bob_clay.py           Bob Clay course  -> data/sources/ (hand-transcribed)
   import_dickerson_8014.py     Rod Design book  -> data/sources/ (hand-transcribed)
   import_gemini_prototypes.py  AI-drafted, unbuilt prototypes -> data/sources/gemini_prototypes.json
+  import_claude_prototypes.py  the same, drafted with the stress model -> data/sources/claude_prototypes.json
   build_library.py             merge + dedupe   -> data/tapers.json
   fetch_rma.py                 download RMA listserv archive -> data/raw/ (gitignored)
   parse_rma.py                 parse RMA archive into messages (iter_messages)
@@ -66,7 +67,7 @@ docs/
   depend on core.
 - **The library is a build artifact.** Python importers each read one source into
   `data/sources/<name>.json`; `build_library.py` merges them into
-  `data/tapers.json` (currently **881 models** from 7 sources). The GUI embeds
+  `data/tapers.json` (currently **882 models** from 7 sources). The GUI embeds
   that file at compile time via `include_str!`, so the app — native or web — needs
   no runtime data files or backend.
 - **Dedup is dimension-aware.** `build_library.py` collapses two records only when

@@ -13,7 +13,7 @@
   "length_diff": 3.0
  },
  "nodes": {
-  "taper": 881,
+  "taper": 882,
   "maker": 84,
   "feedback": 160
  },
@@ -28,6 +28,7 @@
 },
 "nodes": [
   {"id": "taper:Bob Clay 12 ft 7/8 wt Example Taper", "type": "taper", "label": "Bob Clay 12 ft 7/8 wt Example Taper", "maker": "Bob Clay", "geometry": "Hex", "length_in": 144.0, "line_weight": 7, "pieces": 3, "source": "Bob Clay Bamboo Rod Building Course (Anchored Outdoors)", "same_as": null},
+  {"id": "taper:Prototype 10'6\" 2/3wt Trout Spey", "type": "taper", "label": "Prototype 10'6\" 2/3wt Trout Spey", "maker": null, "geometry": "Hex", "length_in": 126.0, "line_weight": 2, "pieces": 3, "source": "Prototypes (AI-drafted, unbuilt)", "same_as": null},
   {"id": "taper:Dickerson 8014 (1949)", "type": "taper", "label": "Dickerson 8014 (1949)", "maker": "Lyle Dickerson", "geometry": null, "length_in": 96.0, "line_weight": 6, "pieces": 2, "source": "Rod Design (book table, hand-transcribed)", "same_as": null},
   {"id": "taper:Dickerson 8014 (1949, bare cane)", "type": "taper", "label": "Dickerson 8014 (1949, bare cane)", "maker": "Lyle Dickerson", "geometry": null, "length_in": 96.0, "line_weight": 6, "pieces": 2, "source": "Rod Design (book table, hand-transcribed)", "same_as": null},
   {"id": "taper:Dickerson 8014 (1952)", "type": "taper", "label": "Dickerson 8014 (1952)", "maker": "Lyle Dickerson", "geometry": null, "length_in": 96.0, "line_weight": 6, "pieces": 2, "source": "Rod Design (book table, hand-transcribed)", "same_as": null},
