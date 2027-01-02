@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0](https://github.com/tommyorndorff/caneDNA/compare/v0.10.0...v0.11.0) (2027-01-02)
+
+
+### Features
+
+* add a 10'6" 2/3wt trout spey prototype taper ([#42](https://github.com/tommyorndorff/caneDNA/issues/42)) ([f363c33](https://github.com/tommyorndorff/caneDNA/commit/f363c33945516e2a1543cfcedf3cc2c0aa6c8eef))
+* add a taper relationship graph ([#39](https://github.com/tommyorndorff/caneDNA/issues/39)) ([b99139c](https://github.com/tommyorndorff/caneDNA/commit/b99139ceb113952272c3ae0236ea51fc12a36463))
+* draw the rod from the side in a new Rod tab ([#41](https://github.com/tommyorndorff/caneDNA/issues/41)) ([45ee3e5](https://github.com/tommyorndorff/caneDNA/commit/45ee3e577c9ce6e6c847929e9227fbbdfc9cbb20))
+
 ## [0.10.0](https://github.com/tommyorndorff/caneDNA/compare/v0.9.0...v0.10.0) (2026-12-26)
 
 
